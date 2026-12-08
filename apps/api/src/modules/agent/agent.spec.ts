@@ -328,6 +328,18 @@ describe('Agente (Postgres + Claude simulado)', () => {
     expect(lastText(P)).toBe('Disculpa, ahora mismo no puedo responder. ¿Quieres que te comunique con alguien del equipo?');
   });
 
+  it('join_waitlist anota al paciente con su preferencia en hora de la clínica', async () => {
+    const P = PHONES[2];
+    claude.script(toolUse('join_waitlist', { serviceId: f.serviceId, preferredFrom: '2030-01-14', preferredTo: '2030-01-15' }), (req) => {
+      expect(toolResults(req)[0]).toMatchObject({ isError: false, result: { ok: true, status: 'WAITING' } });
+      return text('Listo, te avisamos si se libera un horario.');
+    });
+    await say(P, 'No me sirve ninguno, avísame si se libera algo el lunes o martes');
+    const entry = await prisma.waitlistEntry.findFirstOrThrow({ where: { clinicId: f.clinicId, patientId: patientOf(2) } });
+    expect(entry.preferredFrom?.toISOString()).toBe('2030-01-14T04:00:00.000Z'); // 00:00 en Santo Domingo
+    expect(entry.preferredTo?.toISOString()).toBe('2030-01-16T03:59:59.999Z'); // 23:59:59.999 del martes
+  });
+
   it('get_clinic_info solo devuelve datos de la propia clínica', async () => {
     await prisma.clinic.update({ where: { id: f.clinicId }, data: { address: 'Calle Falsa 123', faq: { horario: 'L-V 8-6' } } });
     const P = PHONES[4];
