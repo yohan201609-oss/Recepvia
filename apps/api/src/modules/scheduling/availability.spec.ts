@@ -64,6 +64,7 @@ describe('disponibilidad', () => {
 
   it('no ofrece horarios en el pasado y redondea al siguiente paso', () => {
     expect(slots({ now: at(MONDAY, '09:10') })[0]).toBe('2030-01-07 09:30');
+    expect(slots({ now: at(MONDAY, '09:00') })[0]).toBe('2030-01-07 09:30'); // empezar "ahora" ya no vale
   });
 
   it('un bloqueo de todo el día elimina la disponibilidad', () => {

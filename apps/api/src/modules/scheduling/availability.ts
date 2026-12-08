@@ -39,7 +39,8 @@ export function subtract(free: Interval[], busy: Interval[]): Interval[] {
 
 /**
  * Inicios posibles dentro de cada intervalo libre, cada `stepMinutes` desde el inicio del intervalo
- * (así una cita puede empezar justo cuando termina la anterior). Excluye inicios antes de `notBefore`.
+ * (así una cita puede empezar justo cuando termina la anterior). Solo inicios estrictamente posteriores a
+ * `notBefore`, igual que la validación de reservas (una cita que empieza "ahora" ya no se puede agendar).
  */
 export function slotStarts(free: Interval[], durationMinutes: number, stepMinutes: number, notBefore: Date): Date[] {
   const duration = durationMinutes * MINUTE;
@@ -47,7 +48,7 @@ export function slotStarts(free: Interval[], durationMinutes: number, stepMinute
   const out: Date[] = [];
   for (const f of free) {
     let t = +f.start;
-    if (t < +notBefore) t += Math.ceil((+notBefore - t) / step) * step;
+    if (t <= +notBefore) t += (Math.floor((+notBefore - t) / step) + 1) * step;
     for (; t + duration <= +f.end; t += step) out.push(new Date(t));
   }
   return out;
