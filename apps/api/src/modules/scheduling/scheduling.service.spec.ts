@@ -83,6 +83,27 @@ describe('SchedulingService (Postgres)', () => {
     expect(await code(book(patientIds[6], at(MONDAY, '16:00')))).toBe('OK');
   });
 
+  it('checkAvailable valida sin escribir y excluye la propia cita al reprogramar', async () => {
+    const appt = await book(patientIds[7], at(MONDAY, '17:00'));
+    const check = (hhmm: string, excludeAppointmentId?: string) =>
+      code(scheduling.checkAvailable(clinicId, { serviceId, professionalId, startsAt: at(MONDAY, hhmm), excludeAppointmentId }));
+    expect(await check('17:00')).toBe('SLOT_TAKEN');
+    expect(await check('16:30')).toBe('SLOT_TAKEN'); // se cruza con la de las 17:00
+    expect(await check('16:30', appt.id)).toBe('SLOT_TAKEN'); // sigue chocando con la de las 16:00
+    expect(await check('17:00', appt.id)).toBe('OK');
+    expect(await check('12:30')).toBe('OUTSIDE_HOURS');
+    const before = await prisma.appointment.count({ where: { clinicId } });
+    await scheduling.checkAvailable(clinicId, { serviceId, professionalId, startsAt: at('2030-01-08', '08:00') });
+    expect(await prisma.appointment.count({ where: { clinicId } })).toBe(before);
+  });
+
+  it('listUpcoming devuelve solo las citas activas futuras del paciente', async () => {
+    const upcoming = await scheduling.listUpcoming(clinicId, patientIds[7], at(MONDAY, '07:00'));
+    expect(upcoming.map((a) => [+a.startsAt, a.service.name])).toEqual([[+at(MONDAY, '17:00'), 'Limpieza']]);
+    expect(await scheduling.listUpcoming(clinicId, patientIds[7], at(MONDAY, '18:00'))).toEqual([]);
+    expect(await scheduling.listUpcoming('otra-clinica', patientIds[7], at(MONDAY, '07:00'))).toEqual([]);
+  });
+
   it('no mezcla clínicas', async () => {
     expect(await code(scheduling.findAvailableSlots('otra-clinica', { serviceId, dateFrom: MONDAY, dateTo: MONDAY }))).toBe('NOT_FOUND');
   });

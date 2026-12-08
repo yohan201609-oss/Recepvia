@@ -161,6 +161,46 @@ export class SchedulingService {
     return appt;
   }
 
+  /**
+   * Comprueba, sin escribir, que un horario se puede reservar (jornada, bloqueos y citas activas).
+   * Sirve para validar propuestas antes de pedir confirmación; la reserva real sigue protegida por no_overlap.
+   * `excludeAppointmentId`: al reprogramar, la propia cita no cuenta como ocupada.
+   */
+  async checkAvailable(
+    clinicId: string,
+    input: { serviceId: string; professionalId: string; startsAt: Date; excludeAppointmentId?: string },
+    now = new Date(),
+  ): Promise<Slot> {
+    const { tz, service } = await this.context(clinicId, input.serviceId);
+    const professional = await this.professional(clinicId, input.professionalId, service.id);
+    const endsAt = plusMinutes(input.startsAt, service.durationMinutes);
+    await this.assertBookable(clinicId, tz, professional, service.id, input.startsAt, endsAt, now);
+    const clash = await this.prisma.appointment.findFirst({
+      where: {
+        clinicId,
+        professionalId: professional.id,
+        status: { in: [...ACTIVE] },
+        startsAt: { lt: endsAt },
+        endsAt: { gt: input.startsAt },
+        id: input.excludeAppointmentId ? { not: input.excludeAppointmentId } : undefined,
+      },
+      select: { id: true },
+    });
+    if (clash)
+      throw new SchedulingError('SLOT_TAKEN', 'Ese horario ya está ocupado', await this.alternatives(clinicId, tz, professional.id, service.id, input.startsAt));
+    return { startsAt: input.startsAt, endsAt, professionalId: professional.id, professionalName: professional.name };
+  }
+
+  /** Citas activas futuras del paciente, con nombre de servicio y profesional. */
+  listUpcoming(clinicId: string, patientId: string, now = new Date()) {
+    return this.prisma.appointment.findMany({
+      where: { clinicId, patientId, status: { in: [...ACTIVE] }, startsAt: { gt: now } },
+      include: { service: { select: { name: true } }, professional: { select: { name: true } } },
+      orderBy: { startsAt: 'asc' },
+      take: 10,
+    });
+  }
+
   /** El paciente acepta un hueco ofrecido desde la lista de espera. El primero que llega se lo queda (no_overlap). */
   async takeWaitlistOffer(
     clinicId: string,

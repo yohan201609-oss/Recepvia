@@ -1,6 +1,5 @@
 // Payloads de botones y filas de lista: acciones deterministas que no pasan por la IA.
-import { formatInTimeZone } from 'date-fns-tz';
-import { es } from 'date-fns/locale';
+export { formatSlot } from '../../common/time.js';
 
 export type Action =
   | { action: 'CONFIRM'; appointmentId: string }
@@ -39,6 +38,3 @@ export function decodeAction(payload: string): Action | null {
   }
   return null;
 }
-
-/** "mar 9 dic, 9:00 a. m." en la zona de la clínica; cabe en los 24 caracteres de una fila de lista. */
-export const formatSlot = (d: Date, tz: string) => formatInTimeZone(d, tz, "EEE d MMM, h:mm aaa", { locale: es });
