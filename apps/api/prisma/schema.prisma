@@ -30,6 +30,7 @@ model Clinic {
   staff         StaffUser[]
   messageCosts  MessageCostLog[]
   proposals     Proposal[]
+  usage         UsageLog[]
 }
 
 model Professional {
@@ -254,4 +255,19 @@ enum ProposalStatus {
   EXPIRED
   SUPERSEDED // reemplazada por una propuesta más reciente
   FAILED // el horario se ocupó antes de confirmar
+}
+
+// Un registro por llamada a Claude, para cobrar o vigilar márgenes por clínica y mes. Sin texto de mensajes.
+model UsageLog {
+  id             String   @id @default(cuid())
+  clinicId       String
+  conversationId String? // sin FK: el registro sobrevive al borrado de la conversación
+  model          String
+  inputTokens    Int
+  outputTokens   Int
+  createdAt      DateTime @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+
+  @@index([clinicId, createdAt])
 }
