@@ -6,3 +6,4 @@ dist/
 *.log
 coverage/
 apps/api/src/generated/
+*.tsbuildinfo
