@@ -222,6 +222,7 @@ El servicio de reservas captura el error de esta restricción y devuelve "ese ho
 | `propose_booking` | `serviceId`, `professionalId`, `startsAt`, `patientName?` | propuesta pendiente o error con alternativas |
 | `propose_reschedule` | `appointmentId`, `newStartsAt` | propuesta pendiente o error con alternativas |
 | `propose_cancel` | `appointmentId` | propuesta pendiente |
+| `join_waitlist` | `serviceId`, `preferredFrom?`, `preferredTo?` (días locales) | ok |
 | `handoff_to_human` | `reason` (`patient_request` \| `urgent` \| `out_of_scope` \| `other`) | pasa la conversación a modo HUMAN |
 
 Reglas:
@@ -231,7 +232,7 @@ Reglas:
 - Urgencias detectadas por palabras clave (sangrado, dolor fuerte, emergencia…) → respuesta fija y traspaso a humano sin llamar a la IA.
 - Fechas en `America/Santo_Domingo` (UTC-4, sin horario de verano). Guardar en UTC.
 
-> Cambio respecto al borrador: `book_appointment`, `reschedule_appointment` y `cancel_appointment` pasaron a ser `propose_*` con confirmación por botón. `join_waitlist` queda para la fase 4.
+> Cambio respecto al borrador: `book_appointment`, `reschedule_appointment` y `cancel_appointment` pasaron a ser `propose_*` con confirmación por botón.
 
 ### Prompt de sistema (lineamientos)
 - Español dominicano neutro, cordial, mensajes cortos (máx. ~3 líneas).
@@ -259,11 +260,13 @@ Reglas:
 
 ## 9. Recordatorios
 
-- Al crear o mover una cita: programar jobs BullMQ con `jobId = appt:{id}:24h` y `appt:{id}:2h` (para poder cancelarlos/reemplazarlos).
+- Al crear o mover una cita: programar jobs BullMQ con `jobId = appt_{id}_24h` y `appt_{id}_2h` (para poder cancelarlos/reemplazarlos). BullMQ no admite `:` en ids propios, por eso `_`.
+- `scheduling` emite `BOOKED` / `RESCHEDULED` / `CANCELLED` (`onChange`); `reminders` se suscribe. El dominio no conoce la cola.
 - Al cancelar: eliminar jobs.
 - Al ejecutar: revalidar estado de la cita y opt-out antes de enviar.
 - Si la cita se agenda con menos de 24 h, omitir el de 24 h.
-- Job diario 9:00 p. m.: marcar `NO_SHOW` las citas de hoy que siguen en BOOKED/CONFIRMED y no se marcaron como completadas (configurable; la clínica puede corregirlo en el panel).
+- Hueco liberado (cancelación o reprogramación) → job `waitlist-offer`: plantilla `hueco_disponible` a los 3 primeros de la lista de espera (por orden de llegada, preferencia de fechas y sin opt-out); el primero que pulsa "Lo quiero" se lo queda (no_overlap).
+- Job diario 9:00 p. m. (`NO_SHOW_HOUR`): marcar `NO_SHOW` las citas de hoy que siguen en BOOKED/CONFIRMED y no se marcaron como completadas (configurable; la clínica puede corregirlo en el panel).
 
 ## 10. Panel web (MVP)
 
@@ -349,9 +352,9 @@ APP_TIMEZONE=America/Santo_Domingo
 - [x] `UsageLog` de tokens.
 
 ### Fase 4 — Recordatorios y lista de espera (días 18–21)
-- [ ] Jobs 24 h / 2 h, cancelación al mover/cancelar.
-- [ ] Oferta de hueco a lista de espera (primero en responder se lo queda).
-- [ ] Marcado de inasistencias.
+- [x] Jobs 24 h / 2 h, cancelación al mover/cancelar.
+- [x] Oferta de hueco a lista de espera (primero en responder se lo queda).
+- [x] Marcado de inasistencias.
 
 ### Fase 5 — Panel (días 22–30)
 - [ ] Auth, guard de tenant.

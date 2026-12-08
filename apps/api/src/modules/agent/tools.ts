@@ -1,6 +1,7 @@
 // Herramientas del agente: cada una valida su entrada con zod y llama a funciones del backend.
 // clinicId, paciente y conversación se inyectan desde la conversación; el modelo nunca los elige.
 import type Anthropic from '@anthropic-ai/sdk';
+import { fromZonedTime } from 'date-fns-tz';
 import { z } from 'zod';
 import { formatLong, isoInZone } from '../../common/time.js';
 import { PrismaService } from '../../prisma.service.js';
@@ -41,6 +42,13 @@ export const toolSchemas = {
     .object({ appointmentId: id, newStartsAt: instant })
     .describe('Propone mover una cita del paciente a un horario libre del mismo profesional. El paciente confirma con un botón.'),
   propose_cancel: z.object({ appointmentId: id }).describe('Propone cancelar una cita del paciente. El paciente confirma con un botón.'),
+  join_waitlist: z
+    .object({
+      serviceId: id,
+      preferredFrom: localDay.optional().describe('Desde qué día le sirve (YYYY-MM-DD), si lo dijo'),
+      preferredTo: localDay.optional().describe('Hasta qué día le sirve (YYYY-MM-DD), si lo dijo'),
+    })
+    .describe('Anota al paciente en la lista de espera de un servicio cuando no hay horario que le sirva. Si se libera un hueco, el sistema se lo ofrece por WhatsApp.'),
   handoff_to_human: z
     .object({ reason: z.enum(['patient_request', 'urgent', 'out_of_scope', 'other']) })
     .describe('Pasa la conversación a una persona del equipo de la clínica. No incluyas síntomas ni datos de salud.'),
@@ -122,6 +130,16 @@ export class AgentTools {
         const i = toolSchemas.propose_cancel.parse(input);
         const p = await this.proposals.proposeCancel(clinicId, { conversationId, patientId, appointmentId: i.appointmentId }, now);
         return this.proposed(p, tz, effects);
+      }
+      case 'join_waitlist': {
+        const i = toolSchemas.join_waitlist.parse(input);
+        const entry = await this.scheduling.joinWaitlist(clinicId, {
+          patientId,
+          serviceId: i.serviceId,
+          preferredFrom: i.preferredFrom ? fromZonedTime(`${i.preferredFrom}T00:00:00`, tz) : undefined,
+          preferredTo: i.preferredTo ? fromZonedTime(`${i.preferredTo}T23:59:59.999`, tz) : undefined,
+        });
+        return { ok: true, status: entry.status, note: 'Quedó en la lista de espera; si se libera un horario se le avisará por WhatsApp.' };
       }
       case 'handoff_to_human': {
         // Solo cambia el modo. El motivo no se guarda: podría arrastrar datos de salud.

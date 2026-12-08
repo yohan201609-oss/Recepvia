@@ -1,6 +1,6 @@
 // Dominio de agenda. No conoce WhatsApp ni el agente: recibe ids ya resueltos y siempre filtra por clinicId.
-import { Injectable } from '@nestjs/common';
-import { formatInTimeZone } from 'date-fns-tz';
+import { Injectable, Logger } from '@nestjs/common';
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { Prisma, type Appointment, type BookingSource } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma.service.js';
 import { fits, slotStarts, subtract, workingIntervals, type Interval, type WeeklyHours } from './availability.js';
@@ -25,9 +25,29 @@ export class SchedulingError extends Error {
 
 type Professional = { id: string; name: string; weeklyHours: Prisma.JsonValue };
 
+/**
+ * Cambio en la agenda, para quien quiera reaccionar (recordatorios, lista de espera) sin que el dominio lo conozca.
+ * `previous`: al reprogramar, el horario que quedó libre.
+ */
+export type AppointmentChange = {
+  type: 'BOOKED' | 'RESCHEDULED' | 'CANCELLED';
+  appointment: Appointment;
+  previous?: { startsAt: Date; endsAt: Date };
+  now: Date;
+};
+export type AppointmentListener = (change: AppointmentChange) => Promise<void>;
+
 @Injectable()
 export class SchedulingService {
+  private readonly log = new Logger(SchedulingService.name);
+  private readonly listeners: AppointmentListener[] = [];
+
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Suscribe a los cambios de citas. Los errores del suscriptor se registran y no deshacen el cambio. */
+  onChange(listener: AppointmentListener) {
+    this.listeners.push(listener);
+  }
 
   /** Hasta 6 horarios libres para un servicio entre dos fechas locales (YYYY-MM-DD, inclusive). */
   async findAvailableSlots(
@@ -77,8 +97,9 @@ export class SchedulingService {
     const endsAt = plusMinutes(input.startsAt, service.durationMinutes);
     await this.assertBookable(clinicId, tz, professional, service.id, input.startsAt, endsAt, now);
 
+    let appointment: Appointment;
     try {
-      return await this.locked(professional.id, (tx) =>
+      appointment = await this.locked(professional.id, (tx) =>
         tx.appointment.create({
           data: {
             clinicId,
@@ -94,6 +115,8 @@ export class SchedulingService {
     } catch (e) {
       throw await this.translate(e, clinicId, tz, professional.id, service.id, input.startsAt);
     }
+    await this.emit({ type: 'BOOKED', appointment, now });
+    return appointment;
   }
 
   /** Mueve una cita activa. Si se pasa patientId, la cita debe ser suya. Vuelve a BOOKED: hay que reconfirmar. */
@@ -112,9 +135,10 @@ export class SchedulingService {
     const endsAt = plusMinutes(input.newStartsAt, appt.service.durationMinutes);
     await this.assertBookable(clinicId, tz, appt.professional, appt.serviceId, input.newStartsAt, endsAt, now);
 
+    let appointment: Appointment;
     try {
       // El UPDATE exige que siga activa: si se canceló mientras tanto, P2025 → NOT_FOUND.
-      return await this.locked(appt.professionalId, (tx) =>
+      appointment = await this.locked(appt.professionalId, (tx) =>
         tx.appointment.update({
           where: { id: appt.id, clinicId, status: { in: [...ACTIVE] } },
           data: { startsAt: input.newStartsAt, endsAt, status: 'BOOKED', confirmedAt: null },
@@ -123,12 +147,15 @@ export class SchedulingService {
     } catch (e) {
       throw await this.translate(e, clinicId, tz, appt.professionalId, appt.serviceId, input.newStartsAt);
     }
+    await this.emit({ type: 'RESCHEDULED', appointment, previous: { startsAt: appt.startsAt, endsAt: appt.endsAt }, now });
+    return appointment;
   }
 
   /** Cancela una cita activa. Si se pasa patientId, la cita debe ser suya. */
   async cancel(clinicId: string, input: { appointmentId: string; patientId?: string }, now = new Date()): Promise<Appointment> {
+    let appointment: Appointment;
     try {
-      return await this.prisma.appointment.update({
+      appointment = await this.prisma.appointment.update({
         where: { id: input.appointmentId, clinicId, patientId: input.patientId, status: { in: [...ACTIVE] } },
         data: { status: 'CANCELLED', cancelledAt: now },
       });
@@ -137,6 +164,8 @@ export class SchedulingService {
         throw new SchedulingError('NOT_FOUND', 'Cita no encontrada');
       throw e;
     }
+    await this.emit({ type: 'CANCELLED', appointment, now });
+    return appointment;
   }
 
   /** Confirma una cita activa del paciente (repetir el botón es inocuo). */
@@ -218,6 +247,80 @@ export class SchedulingService {
     );
     await this.prisma.waitlistEntry.update({ where: { id: entry.id }, data: { status: 'BOOKED' } });
     return appt;
+  }
+
+  /** Anota al paciente en la lista de espera de un servicio. Si ya espera ese servicio, actualiza la preferencia. */
+  async joinWaitlist(
+    clinicId: string,
+    input: { patientId: string; serviceId: string; preferredFrom?: Date; preferredTo?: Date },
+  ) {
+    const { service } = await this.context(clinicId, input.serviceId);
+    const patient = await this.prisma.patient.findFirst({ where: { id: input.patientId, clinicId } });
+    if (!patient) throw new SchedulingError('NOT_FOUND', 'Paciente no encontrado');
+    if (input.preferredFrom && input.preferredTo && input.preferredTo < input.preferredFrom)
+      throw new SchedulingError('INVALID', 'Rango de fechas inválido');
+    const data = { preferredFrom: input.preferredFrom ?? null, preferredTo: input.preferredTo ?? null };
+    const existing = await this.prisma.waitlistEntry.findFirst({
+      where: { clinicId, patientId: patient.id, serviceId: service.id, status: { in: ['WAITING', 'OFFERED'] } },
+    });
+    if (existing) return this.prisma.waitlistEntry.update({ where: { id: existing.id }, data: { ...data, status: 'WAITING' } });
+    return this.prisma.waitlistEntry.create({ data: { ...data, clinicId, patientId: patient.id, serviceId: service.id } });
+  }
+
+  /**
+   * Quién puede quedarse un hueco libre: en espera (u ofrecidos antes) de ese servicio, cuya preferencia cubre
+   * el horario, sin opt-out y sin contar a `excludePatientId` (quien lo liberó). Por orden de llegada.
+   */
+  waitlistCandidates(clinicId: string, input: { serviceId: string; startsAt: Date; excludePatientId?: string; limit: number }) {
+    return this.prisma.waitlistEntry.findMany({
+      where: {
+        clinicId,
+        serviceId: input.serviceId,
+        status: { in: ['WAITING', 'OFFERED'] },
+        patient: { optOutAt: null, id: input.excludePatientId ? { not: input.excludePatientId } : undefined },
+        AND: [
+          { OR: [{ preferredFrom: null }, { preferredFrom: { lte: input.startsAt } }] },
+          { OR: [{ preferredTo: null }, { preferredTo: { gte: input.startsAt } }] },
+        ],
+      },
+      include: { patient: true },
+      orderBy: { createdAt: 'asc' },
+      take: input.limit,
+    });
+  }
+
+  async markWaitlistOffered(clinicId: string, entryIds: string[]) {
+    await this.prisma.waitlistEntry.updateMany({ where: { clinicId, id: { in: entryIds } }, data: { status: 'OFFERED' } });
+  }
+
+  /**
+   * Inasistencias: citas activas que ya terminaron (desde el inicio del día local hace `lookbackDays`) pasan a
+   * NO_SHOW. La clínica corrige desde el panel las que sí se atendieron. También vence la lista de espera pasada.
+   */
+  async markNoShows(clinicId: string, now = new Date(), lookbackDays = 7): Promise<number> {
+    const tz = await this.timezone(clinicId);
+    const since = fromZonedTime(`${formatInTimeZone(new Date(+now - lookbackDays * DAY), tz, 'yyyy-MM-dd')}T00:00:00`, tz);
+    const [marked] = await this.prisma.$transaction([
+      this.prisma.appointment.updateMany({
+        where: { clinicId, status: { in: [...ACTIVE] }, startsAt: { gte: since }, endsAt: { lte: now } },
+        data: { status: 'NO_SHOW' },
+      }),
+      this.prisma.waitlistEntry.updateMany({
+        where: { clinicId, status: { in: ['WAITING', 'OFFERED'] }, preferredTo: { lt: now } },
+        data: { status: 'EXPIRED' },
+      }),
+    ]);
+    return marked.count;
+  }
+
+  private async emit(change: AppointmentChange) {
+    for (const listener of this.listeners) {
+      try {
+        await listener(change);
+      } catch (e) {
+        this.log.error(`Fallo al reaccionar a ${change.type} de la cita ${change.appointment.id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
   }
 
   // --- internos ---

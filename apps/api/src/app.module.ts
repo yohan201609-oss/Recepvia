@@ -3,6 +3,7 @@ import { Controller, Get, Module } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { WhatsAppModule } from './modules/channels/whatsapp/whatsapp.module.js';
 import { ConversationsModule } from './modules/conversations/conversations.module.js';
+import { RemindersModule } from './modules/reminders/reminders.module.js';
 import { SchedulingModule } from './modules/scheduling/scheduling.module.js';
 import { PrismaModule, PrismaService } from './prisma.service.js';
 
@@ -32,6 +33,7 @@ const WEEK_S = 7 * 86_400;
     SchedulingModule,
     WhatsAppModule,
     ConversationsModule,
+    RemindersModule,
   ],
   controllers: [HealthController],
 })
