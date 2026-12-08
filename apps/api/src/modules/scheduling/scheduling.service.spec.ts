@@ -16,7 +16,7 @@ const book = (patientId: string, startsAt: Date) =>
   scheduling.book(clinicId, { patientId, serviceId, professionalId, startsAt, source: 'STAFF' });
 
 beforeAll(async () => {
-  ({ clinicId, professionalId, serviceId, patientIds } = await createTestClinic(prisma, 10));
+  ({ clinicId, professionalId, serviceId, patientIds } = await createTestClinic(prisma, 11));
 });
 
 afterAll(async () => {
@@ -26,7 +26,8 @@ afterAll(async () => {
 
 describe('SchedulingService (Postgres)', () => {
   it('10 reservas simultáneas al mismo hueco → solo 1 éxito', async () => {
-    const results = await Promise.all(patientIds.map((id) => code(book(id, at(MONDAY, '09:00')))));
+    // Pacientes 0–9; el 10 queda fuera para que listUpcoming no dependa de quién gana la carrera.
+    const results = await Promise.all(patientIds.slice(0, 10).map((id) => code(book(id, at(MONDAY, '09:00')))));
     expect(results.filter((r) => r === 'OK')).toHaveLength(1);
     expect(results.filter((r) => r === 'SLOT_TAKEN')).toHaveLength(9);
   });
@@ -84,7 +85,7 @@ describe('SchedulingService (Postgres)', () => {
   });
 
   it('checkAvailable valida sin escribir y excluye la propia cita al reprogramar', async () => {
-    const appt = await book(patientIds[7], at(MONDAY, '17:00'));
+    const appt = await book(patientIds[10], at(MONDAY, '17:00'));
     const check = (hhmm: string, excludeAppointmentId?: string) =>
       code(scheduling.checkAvailable(clinicId, { serviceId, professionalId, startsAt: at(MONDAY, hhmm), excludeAppointmentId }));
     expect(await check('17:00')).toBe('SLOT_TAKEN');
@@ -98,10 +99,10 @@ describe('SchedulingService (Postgres)', () => {
   });
 
   it('listUpcoming devuelve solo las citas activas futuras del paciente', async () => {
-    const upcoming = await scheduling.listUpcoming(clinicId, patientIds[7], at(MONDAY, '07:00'));
+    const upcoming = await scheduling.listUpcoming(clinicId, patientIds[10], at(MONDAY, '07:00'));
     expect(upcoming.map((a) => [+a.startsAt, a.service.name])).toEqual([[+at(MONDAY, '17:00'), 'Limpieza']]);
-    expect(await scheduling.listUpcoming(clinicId, patientIds[7], at(MONDAY, '18:00'))).toEqual([]);
-    expect(await scheduling.listUpcoming('otra-clinica', patientIds[7], at(MONDAY, '07:00'))).toEqual([]);
+    expect(await scheduling.listUpcoming(clinicId, patientIds[10], at(MONDAY, '18:00'))).toEqual([]);
+    expect(await scheduling.listUpcoming('otra-clinica', patientIds[10], at(MONDAY, '07:00'))).toEqual([]);
   });
 
   it('no mezcla clínicas', async () => {

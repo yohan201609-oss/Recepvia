@@ -15,7 +15,7 @@ import { AgentService, HISTORY_LIMIT } from './agent.service.js';
 import { toolDefinitions } from './tools.js';
 import { outOfScopeReply } from './scope.js';
 
-process.env.ANTHROPIC_MODEL ??= 'claude-de-prueba';
+process.env.ANTHROPIC_MODEL ||= 'claude-de-prueba'; // ||: el .env copiado de .env.example la deja vacía
 
 const prisma = new PrismaService();
 const scheduling = new SchedulingService(prisma);
