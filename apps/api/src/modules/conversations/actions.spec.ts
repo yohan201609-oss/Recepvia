@@ -9,10 +9,12 @@ describe('payloads de botones', () => {
     { action: 'CANCEL', appointmentId: 'a1' },
     { action: 'RESCHEDULE', appointmentId: 'a1', startsAt },
     { action: 'WAITLIST', entryId: 'w1', professionalId: 'p1', startsAt },
+    { action: 'PROPOSAL_OK', proposalId: 'pr1' },
+    { action: 'PROPOSAL_NO', proposalId: 'pr1' },
   ])('ida y vuelta: $action', (a) => expect(decodeAction(encodeAction(a))).toEqual(a));
 
   it('rechaza payloads ajenos o mal formados', () => {
-    for (const p of ['', 'Confirmo', 'CONFIRM', 'CONFIRM|a1|x', 'RESCHEDULE|a1', 'RESCHEDULE|a1|NO-ES-FECHA', 'WAITLIST|w1|p1', 'BORRAR|a1'])
+    for (const p of ['', 'Confirmo', 'CONFIRM', 'CONFIRM|a1|x', 'RESCHEDULE|a1', 'RESCHEDULE|a1|NO-ES-FECHA', 'WAITLIST|w1|p1', 'BORRAR|a1', 'POK', 'POK|pr1|x', 'PROPOSAL_OK|pr1'])
       expect(decodeAction(p)).toBeNull();
   });
 

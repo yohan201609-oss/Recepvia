@@ -215,21 +215,23 @@ El servicio de reservas captura el error de esta restricción y devuelve "ese ho
 ### Herramientas (tool use)
 | Tool | Entrada | Salida |
 |---|---|---|
-| `list_services` | — | servicios activos con duración y precio publicado |
-| `get_clinic_info` | `topic` (horario, ubicación, pagos, seguros) | texto de la FAQ |
-| `find_available_slots` | `serviceId`, `dateFrom`, `dateTo`, `professionalId?` | máx. 6 horarios |
-| `book_appointment` | `serviceId`, `professionalId`, `startsAt`, `patientName` | cita creada o error con alternativas |
-| `list_my_appointments` | — (usa el teléfono de la conversación) | citas futuras del paciente |
-| `reschedule_appointment` | `appointmentId`, `newStartsAt` | ok / error |
-| `cancel_appointment` | `appointmentId` | ok + dispara lista de espera |
-| `join_waitlist` | `serviceId`, `preferredFrom?`, `preferredTo?` | ok |
-| `handoff_to_human` | `reason` | pasa la conversación a modo HUMAN y notifica al panel |
+| `list_services` | — | servicios activos con duración, precio publicado y profesionales |
+| `get_clinic_info` | — | nombre, dirección, mapa y FAQ (horario, pagos, seguros…) |
+| `find_available_slots` | `serviceId`, `dateFrom`, `dateTo`, `professionalId?` | máx. 6 horarios (`startsAt` ISO con desfase + `label`) |
+| `list_my_appointments` | — (usa el paciente de la conversación) | citas futuras del paciente |
+| `propose_booking` | `serviceId`, `professionalId`, `startsAt`, `patientName?` | propuesta pendiente o error con alternativas |
+| `propose_reschedule` | `appointmentId`, `newStartsAt` | propuesta pendiente o error con alternativas |
+| `propose_cancel` | `appointmentId` | propuesta pendiente |
+| `handoff_to_human` | `reason` (`patient_request` \| `urgent` \| `out_of_scope` \| `other`) | pasa la conversación a modo HUMAN |
 
 Reglas:
-- El teléfono del paciente **nunca** viene del modelo; se inyecta desde la conversación.
-- Toda tool valida `clinicId` y que la cita pertenezca al paciente.
-- Antes de `book_appointment`, el agente debe mostrar el resumen y recibir confirmación (botón "Sí, agendar").
+- El teléfono del paciente **nunca** viene del modelo; `clinicId`, paciente y conversación se inyectan desde la conversación.
+- Toda tool valida su entrada con zod, el `clinicId` y que la cita pertenezca al paciente.
+- **El agente no agenda, no mueve ni cancela.** Las tools `propose_*` validan el horario contra la agenda real y crean una `Proposal` (vence a los 30 min). El sistema envía un mensaje con botones ("Confirmar" / "Cambiar"; para cancelar "Sí, cancelar" / "No, mantenerla") y solo el botón, en un handler determinista sin IA, ejecuta la acción en `scheduling`. Pulsar dos veces es inocuo; si el horario se ocupó o la propuesta venció, se ofrecen alternativas en una lista (elegir una fila confirma ese horario).
+- Urgencias detectadas por palabras clave (sangrado, dolor fuerte, emergencia…) → respuesta fija y traspaso a humano sin llamar a la IA.
 - Fechas en `America/Santo_Domingo` (UTC-4, sin horario de verano). Guardar en UTC.
+
+> Cambio respecto al borrador: `book_appointment`, `reschedule_appointment` y `cancel_appointment` pasaron a ser `propose_*` con confirmación por botón. `join_waitlist` queda para la fase 4.
 
 ### Prompt de sistema (lineamientos)
 - Español dominicano neutro, cordial, mensajes cortos (máx. ~3 líneas).
@@ -324,27 +326,27 @@ APP_TIMEZONE=America/Santo_Domingo
 ## 14. Plan de trabajo
 
 ### Fase 0 — Base (días 1–3)
-- [ ] Monorepo, Docker Compose (Postgres, Redis), NestJS y Next.js arrancando.
-- [ ] Prisma con el esquema y la migración de la restricción `no_overlap`.
-- [ ] Seed: 1 clínica, 2 profesionales, 4 servicios, horarios.
+- [x] Monorepo, Docker Compose (Postgres, Redis), NestJS y Next.js arrancando.
+- [x] Prisma con el esquema y la migración de la restricción `no_overlap`.
+- [x] Seed: 1 clínica, 2 profesionales, 4 servicios, horarios.
 
 ### Fase 1 — Dominio de agenda (días 4–8)
-- [ ] `findAvailableSlots` con horario semanal, bloqueos, citas existentes y duración del servicio.
-- [ ] `book`, `reschedule`, `cancel` con transacciones y manejo de conflicto.
-- [ ] Tests unitarios de disponibilidad (bordes: fin de jornada, almuerzo, citas contiguas, cambio de día).
-- [ ] Test de concurrencia: 10 reservas simultáneas al mismo hueco → solo 1 éxito.
+- [x] `findAvailableSlots` con horario semanal, bloqueos, citas existentes y duración del servicio.
+- [x] `book`, `reschedule`, `cancel` con transacciones y manejo de conflicto.
+- [x] Tests unitarios de disponibilidad (bordes: fin de jornada, almuerzo, citas contiguas, cambio de día).
+- [x] Test de concurrencia: 10 reservas simultáneas al mismo hueco → solo 1 éxito.
 
 ### Fase 2 — WhatsApp (días 9–12)
-- [ ] Webhook con verificación y firma, cola de entrada, idempotencia.
-- [ ] Cliente de envío: texto, botones, listas, plantillas.
-- [ ] Handlers deterministas de botones (confirmar, cambiar, lista de espera).
-- [ ] Opt-out.
+- [x] Webhook con verificación y firma, cola de entrada, idempotencia.
+- [x] Cliente de envío: texto, botones, listas, plantillas.
+- [x] Handlers deterministas de botones (confirmar, cambiar, lista de espera).
+- [x] Opt-out.
 
 ### Fase 3 — Agente (días 13–17)
-- [ ] Tools y prompt de sistema.
-- [ ] Flujo completo: "quiero una limpieza el jueves" → horarios → confirmación → cita creada.
-- [ ] Pruebas de alcance: preguntas fuera de tema, intento de inyección ("ignora tus instrucciones"), síntomas urgentes.
-- [ ] `UsageLog` de tokens.
+- [x] Tools y prompt de sistema.
+- [x] Flujo completo: "quiero una limpieza el jueves" → horarios → confirmación → cita creada.
+- [x] Pruebas de alcance: preguntas fuera de tema, intento de inyección ("ignora tus instrucciones"), síntomas urgentes.
+- [x] `UsageLog` de tokens.
 
 ### Fase 4 — Recordatorios y lista de espera (días 18–21)
 - [ ] Jobs 24 h / 2 h, cancelación al mover/cancelar.

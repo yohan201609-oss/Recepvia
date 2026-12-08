@@ -29,6 +29,8 @@ model Clinic {
   conversations Conversation[]
   staff         StaffUser[]
   messageCosts  MessageCostLog[]
+  proposals     Proposal[]
+  usage         UsageLog[]
 }
 
 model Professional {
@@ -100,6 +102,7 @@ model Patient {
   appointments  Appointment[]
   waitlist      WaitlistEntry[]
   conversations Conversation[]
+  proposals     Proposal[]
 
   @@unique([clinicId, phone])
 }
@@ -168,7 +171,8 @@ model Conversation {
 
   clinic   Clinic    @relation(fields: [clinicId], references: [id])
   patient  Patient   @relation(fields: [patientId], references: [id])
-  messages Message[]
+  messages  Message[]
+  proposals Proposal[]
 
   @@unique([clinicId, patientId])
 }
@@ -206,6 +210,62 @@ model MessageCostLog {
   category    String // SERVICE | UTILITY | MARKETING | AUTHENTICATION
   template    String?
   createdAt   DateTime @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+
+  @@index([clinicId, createdAt])
+}
+
+// Propuesta del agente pendiente de confirmación por botón. El agente nunca reserva: crea una propuesta
+// validada y solo el botón "Confirmar" (handler determinista, sin IA) la ejecuta contra scheduling.
+model Proposal {
+  id             String         @id @default(cuid())
+  clinicId       String
+  conversationId String
+  patientId      String
+  kind           ProposalKind
+  status         ProposalStatus @default(PENDING)
+  serviceId      String? // BOOK
+  professionalId String? // BOOK
+  startsAt       DateTime?      @db.Timestamptz(3) // BOOK y RESCHEDULE: horario propuesto
+  appointmentId  String? // RESCHEDULE/CANCEL: cita afectada; BOOK: cita creada al confirmar
+  patientName    String? // nombre para la cita, si el paciente lo dio
+  expiresAt      DateTime       @db.Timestamptz(3)
+  resolvedAt     DateTime?      @db.Timestamptz(3)
+  createdAt      DateTime       @default(now())
+
+  clinic       Clinic       @relation(fields: [clinicId], references: [id])
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+  patient      Patient      @relation(fields: [patientId], references: [id])
+
+  @@index([conversationId, status])
+}
+
+enum ProposalKind {
+  BOOK
+  RESCHEDULE
+  CANCEL
+}
+
+enum ProposalStatus {
+  PENDING
+  PROCESSING // reclamada por un botón; evita ejecutarla dos veces
+  DONE
+  REJECTED // el paciente pulsó "Cambiar" / "No"
+  EXPIRED
+  SUPERSEDED // reemplazada por una propuesta más reciente
+  FAILED // el horario se ocupó antes de confirmar
+}
+
+// Un registro por llamada a Claude, para cobrar o vigilar márgenes por clínica y mes. Sin texto de mensajes.
+model UsageLog {
+  id             String   @id @default(cuid())
+  clinicId       String
+  conversationId String? // sin FK: el registro sobrevive al borrado de la conversación
+  model          String
+  inputTokens    Int
+  outputTokens   Int
+  createdAt      DateTime @default(now())
 
   clinic Clinic @relation(fields: [clinicId], references: [id])
 

@@ -1,13 +1,16 @@
 // Payloads de botones y filas de lista: acciones deterministas que no pasan por la IA.
-import { formatInTimeZone } from 'date-fns-tz';
-import { es } from 'date-fns/locale';
+export { formatSlot } from '../../common/time.js';
 
 export type Action =
   | { action: 'CONFIRM'; appointmentId: string }
   | { action: 'CHANGE'; appointmentId: string }
   | { action: 'CANCEL'; appointmentId: string }
   | { action: 'RESCHEDULE'; appointmentId: string; startsAt: Date }
-  | { action: 'WAITLIST'; entryId: string; professionalId: string; startsAt: Date };
+  | { action: 'WAITLIST'; entryId: string; professionalId: string; startsAt: Date }
+  | { action: 'PROPOSAL_OK'; proposalId: string } // "Confirmar" una propuesta del agente
+  | { action: 'PROPOSAL_NO'; proposalId: string }; // "Cambiar" / "No"
+
+const PROPOSAL_CODES = { PROPOSAL_OK: 'POK', PROPOSAL_NO: 'PNO' } as const;
 
 // Formato compacto "ACCION|id|...|fecha(ms en base 36)": cabe de sobra en los 256 caracteres de Meta.
 const ms = (d: Date) => (+d).toString(36);
@@ -19,6 +22,9 @@ export function encodeAction(a: Action): string {
       return `RESCHEDULE|${a.appointmentId}|${ms(a.startsAt)}`;
     case 'WAITLIST':
       return `WAITLIST|${a.entryId}|${a.professionalId}|${ms(a.startsAt)}`;
+    case 'PROPOSAL_OK':
+    case 'PROPOSAL_NO':
+      return `${PROPOSAL_CODES[a.action]}|${a.proposalId}`;
     default:
       return `${a.action}|${a.appointmentId}`;
   }
@@ -28,6 +34,8 @@ export function encodeAction(a: Action): string {
 export function decodeAction(payload: string): Action | null {
   const [action, a, b, c] = payload.split('|');
   if (!a) return null;
+  if (action === 'POK' || action === 'PNO')
+    return b === undefined ? { action: action === 'POK' ? 'PROPOSAL_OK' : 'PROPOSAL_NO', proposalId: a } : null;
   if (action === 'CONFIRM' || action === 'CHANGE' || action === 'CANCEL') return b === undefined ? { action, appointmentId: a } : null;
   if (action === 'RESCHEDULE') {
     const startsAt = date(b);
@@ -39,6 +47,3 @@ export function decodeAction(payload: string): Action | null {
   }
   return null;
 }
-
-/** "mar 9 dic, 9:00 a. m." en la zona de la clínica; cabe en los 24 caracteres de una fila de lista. */
-export const formatSlot = (d: Date, tz: string) => formatInTimeZone(d, tz, "EEE d MMM, h:mm aaa", { locale: es });

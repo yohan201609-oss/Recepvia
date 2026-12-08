@@ -4,6 +4,10 @@ import { at, createTestClinic, deleteTestClinic, MONDAY } from '../../testing/fi
 import type { InboundMessage } from '../channels/whatsapp/webhook.js';
 import type { OutboundContent, WhatsAppClient } from '../channels/whatsapp/whatsapp.client.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
+import { AgentService } from '../agent/agent.service.js';
+import { ClinicService } from '../clinic/clinic.service.js';
+import { ProposalsService } from '../proposals/proposals.service.js';
+import { FakeClaude } from '../../testing/fake-claude.js';
 import { decodeAction, encodeAction } from './actions.js';
 import { ConversationsService } from './conversations.service.js';
 import { MessengerService } from './messenger.service.js';
@@ -18,7 +22,9 @@ const fakeWhatsApp = {
   },
 } as unknown as WhatsAppClient;
 const messenger = new MessengerService(prisma, fakeWhatsApp);
-const conversations = new ConversationsService(prisma, scheduling, messenger);
+const proposals = new ProposalsService(prisma, scheduling);
+const agent = new AgentService(prisma, new ClinicService(prisma), scheduling, proposals, new FakeClaude());
+const conversations = new ConversationsService(prisma, scheduling, messenger, agent, proposals);
 
 const NOW = at('2030-01-04', '10:00'); // viernes
 let f: Awaited<ReturnType<typeof createTestClinic>>;
@@ -62,9 +68,13 @@ describe('ConversationsService (Postgres)', () => {
     expect(patient.name).toBe('Pedro');
     expect(patient.optInAt).toEqual(NOW);
     expect(sent.at(-1)?.to).toBe('+18095559999');
-    expect(lastText()).toContain('Ley 172-13');
+    // Aviso de privacidad primero; luego responde el agente al "Buenas".
+    const texts = sent.filter((s) => s.to === '+18095559999').map((s) => ('text' in s.content ? s.content.text : ''));
+    expect(texts[0]).toContain('Ley 172-13');
+    expect(texts).toHaveLength(2);
     const cost = await prisma.messageCostLog.findMany({ where: { clinicId: f.clinicId } });
-    expect(cost.map((c) => c.category)).toEqual(['SERVICE']);
+    expect(cost.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(cost.map((c) => c.category))).toEqual(new Set(['SERVICE']));
 
     // Meta reintenta el mismo mensaje: no se procesa dos veces.
     const before = sent.length;
