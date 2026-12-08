@@ -1,9 +1,12 @@
 // Recibe mensajes normalizados, los guarda y decide la ruta: opt-out, botón determinista, humano o agente.
 import { Injectable, Logger } from '@nestjs/common';
 import { formatInTimeZone } from 'date-fns-tz';
+import { formatLong } from '../../common/time.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma.service.js';
+import { AgentService } from '../agent/agent.service.js';
 import type { InboundMessage } from '../channels/whatsapp/webhook.js';
+import { ProposalsService, type ConfirmResult, type ProposalDetails } from '../proposals/proposals.service.js';
 import { SchedulingError, SchedulingService, type Slot } from '../scheduling/scheduling.service.js';
 import { decodeAction, encodeAction, formatSlot, type Action } from './actions.js';
 import { MessengerService, type ConversationContext } from './messenger.service.js';
@@ -24,6 +27,8 @@ export class ConversationsService {
     private readonly prisma: PrismaService,
     private readonly scheduling: SchedulingService,
     private readonly messenger: MessengerService,
+    private readonly agent: AgentService,
+    private readonly proposals: ProposalsService,
   ) {}
 
   async handleInbound(msg: InboundMessage, now = new Date()): Promise<void> {
@@ -70,8 +75,78 @@ export class ConversationsService {
     if (conversation.mode === 'HUMAN') return; // el equipo lo ve en el panel (fase 5)
     if (msg.kind === 'unsupported') return this.reply(ctx, 'Por ahora solo puedo leer mensajes de texto. ¿En qué te ayudo?');
 
-    // Texto libre → agente de IA (fase 3).
-    this.log.log(`Texto libre sin agente todavía (conversación ${conversation.id})`);
+    // Texto libre (o un botón que no es nuestro, con su título) → agente de IA.
+    if (msg.text?.trim()) return this.runAgent(ctx, msg.text, now);
+  }
+
+  private async runAgent(ctx: ConversationContext, text: string, now: Date): Promise<void> {
+    let reply;
+    try {
+      reply = await this.agent.respond(ctx, text, now);
+    } catch (e) {
+      this.log.error(`Fallo del agente (conversación ${ctx.conversation.id}): ${e instanceof Error ? e.message : String(e)}`);
+      return this.reply(ctx, 'Disculpa, ahora mismo no puedo responder. ¿Quieres que te comunique con alguien del equipo?');
+    }
+    if (reply.text) await this.reply(ctx, reply.text);
+    if (reply.proposal) await this.sendProposal(ctx, reply.proposal);
+  }
+
+  /** Mensaje con botones: lo único que ejecuta una propuesta del agente es pulsar "Confirmar". */
+  private async sendProposal(ctx: ConversationContext, p: ProposalDetails): Promise<void> {
+    const tz = ctx.clinic.timezone;
+    const when = formatLong(p.startsAt, tz);
+    const ok = encodeAction({ action: 'PROPOSAL_OK', proposalId: p.id });
+    const no = encodeAction({ action: 'PROPOSAL_NO', proposalId: p.id });
+    const content =
+      p.kind === 'BOOK'
+        ? { text: `¿Te agendo ${p.serviceName} con ${p.professionalName} el ${when}?`, buttons: [{ id: ok, title: 'Confirmar' }, { id: no, title: 'Cambiar' }] }
+        : p.kind === 'RESCHEDULE'
+          ? {
+              text: `¿Muevo tu cita de ${p.serviceName} del ${formatLong(p.previousStartsAt ?? p.startsAt, tz)} al ${when}?`,
+              buttons: [{ id: ok, title: 'Confirmar' }, { id: no, title: 'Cambiar' }],
+            }
+          : { text: `¿Cancelo tu cita de ${p.serviceName} del ${when}?`, buttons: [{ id: ok, title: 'Sí, cancelar' }, { id: no, title: 'No, mantenerla' }] };
+    await this.messenger.send(ctx, { type: 'buttons', ...content });
+  }
+
+  private async onProposalConfirmed(ctx: ConversationContext, r: ConfirmResult): Promise<void> {
+    const tz = ctx.clinic.timezone;
+    switch (r.outcome) {
+      case 'DONE':
+      case 'ALREADY_DONE': {
+        const appt = r.appointment;
+        if (!appt) return this.reply(ctx, 'Eso ya quedó listo. ¿Te ayudo con algo más?');
+        const when = formatLong(appt.startsAt, tz);
+        const again = r.outcome === 'ALREADY_DONE';
+        if (r.kind === 'CANCEL') return this.reply(ctx, again ? 'Tu cita ya estaba cancelada.' : 'Listo, tu cita fue cancelada. Si quieres agendar otra, escríbenos.');
+        if (r.kind === 'RESCHEDULE') return this.reply(ctx, again ? `Tu cita ya quedó para el ${when}.` : `Listo, tu cita quedó para el ${when}.`);
+        return this.reply(ctx, again ? `Tu cita ya está agendada para el ${when}.` : `¡Listo! Tu cita quedó agendada para el ${when}.`);
+      }
+      case 'IN_PROGRESS':
+        return this.reply(ctx, 'Estamos procesando tu confirmación, un momento.');
+      case 'SLOT_TAKEN':
+        return this.offerProposals(ctx, r.alternatives, 'Ese horario se acaba de ocupar. Estos siguen libres:');
+      case 'EXPIRED':
+        if (r.kind === 'CANCEL') return this.reply(ctx, 'Esa solicitud venció. Si aún quieres cancelar, escríbenos.');
+        return this.offerProposals(ctx, r.alternatives, 'Esa propuesta venció. Estos horarios siguen libres:');
+      case 'NOT_ACTIVE':
+        return this.reply(ctx, 'Esa opción ya no está vigente. Cuéntame qué necesitas y te ayudo.');
+    }
+  }
+
+  /** Lista de horarios ya validados; elegir una fila confirma ese horario. */
+  private async offerProposals(ctx: ConversationContext, items: ProposalDetails[], text: string): Promise<void> {
+    if (!items.length) return this.reply(ctx, 'No veo horarios libres cerca de esa fecha. Escríbenos qué día te conviene y te ayudamos.');
+    await this.messenger.send(ctx, {
+      type: 'list',
+      text,
+      button: 'Ver horarios',
+      rows: items.map((p) => ({
+        id: encodeAction({ action: 'PROPOSAL_OK', proposalId: p.id }),
+        title: formatSlot(p.startsAt, ctx.clinic.timezone),
+        description: p.professionalName,
+      })),
+    });
   }
 
   private async onAction(ctx: ConversationContext, a: Action, now: Date): Promise<void> {
@@ -105,6 +180,16 @@ export class ConversationsService {
         case 'CANCEL': {
           await this.scheduling.cancel(clinicId, { appointmentId: a.appointmentId, patientId }, now);
           return this.reply(ctx, 'Tu cita fue cancelada. Si quieres agendar otra, escríbenos.');
+        }
+        case 'PROPOSAL_OK': {
+          const r = await this.proposals.confirm(clinicId, { proposalId: a.proposalId, patientId }, now);
+          return this.onProposalConfirmed(ctx, r);
+        }
+        case 'PROPOSAL_NO': {
+          const r = await this.proposals.reject(clinicId, { proposalId: a.proposalId, patientId }, now);
+          if (!r.rejected) return this.reply(ctx, 'Esa opción ya no está vigente. Cuéntame qué necesitas y te ayudo.');
+          if (r.kind === 'CANCEL') return this.reply(ctx, 'Perfecto, mantenemos tu cita.');
+          return this.reply(ctx, 'Claro. ¿Qué otro día u horario te conviene?');
         }
         case 'WAITLIST': {
           const appt = await this.scheduling.takeWaitlistOffer(clinicId, { entryId: a.entryId, patientId, professionalId: a.professionalId, startsAt: a.startsAt }, now);
