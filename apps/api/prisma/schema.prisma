@@ -1,0 +1,197 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Clinic {
+  id              String   @id @default(cuid())
+  name            String
+  timezone        String   @default("America/Santo_Domingo")
+  waPhoneNumberId String   @unique // phone_number_id de Meta
+  waAccessToken   String // cifrado en reposo
+  address         String?
+  mapsUrl         String?
+  faq             Json? // preguntas frecuentes y precios publicados
+  createdAt       DateTime @default(now())
+
+  professionals Professional[]
+  services      Service[]
+  timeOff       TimeOff[]
+  patients      Patient[]
+  appointments  Appointment[]
+  waitlist      WaitlistEntry[]
+  conversations Conversation[]
+  staff         StaffUser[]
+}
+
+model Professional {
+  id          String  @id @default(cuid())
+  clinicId    String
+  name        String
+  active      Boolean @default(true)
+  // horario semanal: [{weekday:1, start:"08:00", end:"12:00"}, ...] (weekday 0=domingo)
+  weeklyHours Json
+
+  clinic       Clinic                @relation(fields: [clinicId], references: [id])
+  services     ProfessionalService[]
+  timeOff      TimeOff[]
+  appointments Appointment[]
+
+  @@index([clinicId])
+}
+
+model Service {
+  id              String  @id @default(cuid())
+  clinicId        String
+  name            String
+  durationMinutes Int
+  priceText       String? // texto publicado, ej. "Desde RD$1,500"
+  active          Boolean @default(true)
+
+  clinic        Clinic                @relation(fields: [clinicId], references: [id])
+  professionals ProfessionalService[]
+  appointments  Appointment[]
+  waitlist      WaitlistEntry[]
+
+  @@index([clinicId])
+}
+
+model ProfessionalService {
+  professionalId String
+  serviceId      String
+
+  professional Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  service      Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([professionalId, serviceId])
+}
+
+model TimeOff {
+  id             String   @id @default(cuid())
+  clinicId       String
+  professionalId String? // null = toda la clínica
+  startsAt       DateTime @db.Timestamptz(3)
+  endsAt         DateTime @db.Timestamptz(3)
+  reason         String?
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id])
+  professional Professional? @relation(fields: [professionalId], references: [id])
+
+  @@index([clinicId, startsAt])
+}
+
+model Patient {
+  id        String    @id @default(cuid())
+  clinicId  String
+  phone     String // E.164
+  name      String?
+  optInAt   DateTime?
+  optOutAt  DateTime?
+  createdAt DateTime  @default(now())
+
+  clinic        Clinic          @relation(fields: [clinicId], references: [id])
+  appointments  Appointment[]
+  waitlist      WaitlistEntry[]
+  conversations Conversation[]
+
+  @@unique([clinicId, phone])
+}
+
+model Appointment {
+  id             String            @id @default(cuid())
+  clinicId       String
+  patientId      String
+  professionalId String
+  serviceId      String
+  // timestamptz: la restricción no_overlap (migración manual) exige expresiones inmutables
+  startsAt       DateTime          @db.Timestamptz(3)
+  endsAt         DateTime          @db.Timestamptz(3)
+  status         AppointmentStatus @default(BOOKED)
+  source         BookingSource
+  confirmedAt    DateTime?
+  cancelledAt    DateTime?
+  createdAt      DateTime          @default(now())
+
+  clinic       Clinic       @relation(fields: [clinicId], references: [id])
+  patient      Patient      @relation(fields: [patientId], references: [id])
+  professional Professional @relation(fields: [professionalId], references: [id])
+  service      Service      @relation(fields: [serviceId], references: [id])
+
+  @@index([clinicId, startsAt])
+  @@index([patientId])
+}
+
+enum AppointmentStatus {
+  BOOKED
+  CONFIRMED
+  CANCELLED
+  NO_SHOW
+  COMPLETED
+}
+
+enum BookingSource {
+  WHATSAPP_AGENT
+  STAFF
+  WAITLIST
+}
+
+model WaitlistEntry {
+  id            String    @id @default(cuid())
+  clinicId      String
+  patientId     String
+  serviceId     String
+  preferredFrom DateTime?
+  preferredTo   DateTime?
+  status        String    @default("WAITING") // WAITING | OFFERED | BOOKED | EXPIRED
+  createdAt     DateTime  @default(now())
+
+  clinic  Clinic  @relation(fields: [clinicId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+  service Service @relation(fields: [serviceId], references: [id])
+
+  @@index([clinicId, serviceId, status])
+}
+
+model Conversation {
+  id            String    @id @default(cuid())
+  clinicId      String
+  patientId     String
+  mode          String    @default("AGENT") // AGENT | HUMAN
+  lastInboundAt DateTime? // para la ventana de 24 h
+
+  clinic   Clinic    @relation(fields: [clinicId], references: [id])
+  patient  Patient   @relation(fields: [patientId], references: [id])
+  messages Message[]
+
+  @@unique([clinicId, patientId])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  direction      String // IN | OUT
+  type           String // text | button | list | template
+  body           String
+  waMessageId    String?  @unique // idempotencia
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+
+  @@index([conversationId, createdAt])
+}
+
+model StaffUser {
+  id           String @id @default(cuid())
+  clinicId     String
+  email        String @unique
+  passwordHash String
+  role         String
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+}
