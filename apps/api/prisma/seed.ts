@@ -1,9 +1,9 @@
 // Datos de demostración: 1 clínica, 2 profesionales, 4 servicios, horarios.
-import { existsSync } from 'node:fs';
+import '../src/env.js';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { encrypt } from '../src/common/crypto.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 
-if (existsSync('../../.env')) process.loadEnvFile('../../.env');
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
 });
@@ -27,7 +27,7 @@ async function main() {
     data: {
       name: 'Clínica Dental Demo',
       waPhoneNumberId: DEMO_WA_PHONE_ID,
-      waAccessToken: 'demo-token', // ponytail: texto plano solo en seed; cifrar al implementar el canal
+      waAccessToken: encrypt(process.env.WA_DEMO_ACCESS_TOKEN ?? 'demo-token'),
       address: 'Av. Winston Churchill 100, Santo Domingo',
       mapsUrl: 'https://maps.google.com/?q=Santo+Domingo',
       faq: {

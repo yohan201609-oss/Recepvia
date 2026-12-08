@@ -1,14 +1,10 @@
 // Integración contra Postgres real (requiere `pnpm db:up`). Crea su propia clínica y la borra al terminar.
-import { existsSync } from 'node:fs';
 import { PrismaService } from '../../prisma.service.js';
+import { at, createTestClinic, deleteTestClinic, MONDAY } from '../../testing/fixtures.js';
 import { SchedulingError, SchedulingService } from './scheduling.service.js';
-
-if (existsSync('../../.env')) process.loadEnvFile('../../.env');
 
 const prisma = new PrismaService();
 const scheduling = new SchedulingService(prisma);
-const at = (date: string, hhmm: string) => new Date(`${date}T${hhmm}:00-04:00`); // hora de Santo Domingo
-const MONDAY = '2030-01-07';
 
 let clinicId: string;
 let professionalId: string;
@@ -20,40 +16,11 @@ const book = (patientId: string, startsAt: Date) =>
   scheduling.book(clinicId, { patientId, serviceId, professionalId, startsAt, source: 'STAFF' });
 
 beforeAll(async () => {
-  const clinic = await prisma.clinic.create({
-    data: { name: 'Clínica de prueba', waPhoneNumberId: `test-${crypto.randomUUID()}`, waAccessToken: 'x' },
-  });
-  clinicId = clinic.id;
-  const service = await prisma.service.create({ data: { clinicId, name: 'Limpieza', durationMinutes: 60 } });
-  serviceId = service.id;
-  const professional = await prisma.professional.create({
-    data: {
-      clinicId,
-      name: 'Dra. Prueba',
-      weeklyHours: [1, 2, 3, 4, 5].flatMap((weekday) => [
-        { weekday, start: '08:00', end: '12:00' },
-        { weekday, start: '14:00', end: '18:00' },
-      ]),
-      services: { create: { serviceId } },
-    },
-  });
-  professionalId = professional.id;
-  patientIds = await Promise.all(
-    Array.from({ length: 10 }, (_, i) =>
-      prisma.patient.create({ data: { clinicId, phone: `+1809555${String(i).padStart(4, '0')}` } }).then((p) => p.id),
-    ),
-  );
+  ({ clinicId, professionalId, serviceId, patientIds } = await createTestClinic(prisma, 10));
 });
 
 afterAll(async () => {
-  const where = { clinicId };
-  await prisma.appointment.deleteMany({ where });
-  await prisma.timeOff.deleteMany({ where });
-  await prisma.patient.deleteMany({ where });
-  await prisma.professionalService.deleteMany({ where: { serviceId } });
-  await prisma.professional.deleteMany({ where });
-  await prisma.service.deleteMany({ where });
-  await prisma.clinic.delete({ where: { id: clinicId } });
+  await deleteTestClinic(prisma, clinicId);
   await prisma.$disconnect();
 });
 

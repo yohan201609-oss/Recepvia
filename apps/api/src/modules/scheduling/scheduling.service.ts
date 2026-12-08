@@ -139,6 +139,47 @@ export class SchedulingService {
     }
   }
 
+  /** Confirma una cita activa del paciente (repetir el botón es inocuo). */
+  async confirm(clinicId: string, input: { appointmentId: string; patientId: string }, now = new Date()): Promise<Appointment> {
+    try {
+      return await this.prisma.appointment.update({
+        where: { id: input.appointmentId, clinicId, patientId: input.patientId, status: { in: [...ACTIVE] } },
+        data: { status: 'CONFIRMED', confirmedAt: now },
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025')
+        throw new SchedulingError('NOT_FOUND', 'Cita no encontrada');
+      throw e;
+    }
+  }
+
+  async getActiveAppointment(clinicId: string, input: { appointmentId: string; patientId?: string }): Promise<Appointment> {
+    const appt = await this.prisma.appointment.findFirst({
+      where: { id: input.appointmentId, clinicId, patientId: input.patientId, status: { in: [...ACTIVE] } },
+    });
+    if (!appt) throw new SchedulingError('NOT_FOUND', 'Cita no encontrada');
+    return appt;
+  }
+
+  /** El paciente acepta un hueco ofrecido desde la lista de espera. El primero que llega se lo queda (no_overlap). */
+  async takeWaitlistOffer(
+    clinicId: string,
+    input: { entryId: string; patientId: string; professionalId: string; startsAt: Date },
+    now = new Date(),
+  ): Promise<Appointment> {
+    const entry = await this.prisma.waitlistEntry.findFirst({
+      where: { id: input.entryId, clinicId, patientId: input.patientId, status: { in: ['WAITING', 'OFFERED'] } },
+    });
+    if (!entry) throw new SchedulingError('NOT_FOUND', 'Ya no estás en la lista de espera');
+    const appt = await this.book(
+      clinicId,
+      { patientId: input.patientId, serviceId: entry.serviceId, professionalId: input.professionalId, startsAt: input.startsAt, source: 'WAITLIST' },
+      now,
+    );
+    await this.prisma.waitlistEntry.update({ where: { id: entry.id }, data: { status: 'BOOKED' } });
+    return appt;
+  }
+
   // --- internos ---
 
   private async timezone(clinicId: string) {

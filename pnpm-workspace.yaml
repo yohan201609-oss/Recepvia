@@ -7,6 +7,7 @@ allowBuilds:
   prisma: true
   sharp: false
   unrs-resolver: false
+  msgpackr-extract: false
 minimumReleaseAgeExclude:
   - '@next/env@16.5.1'
   - '@next/eslint-plugin-next@16.5.1'

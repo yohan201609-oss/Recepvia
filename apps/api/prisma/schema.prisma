@@ -28,6 +28,7 @@ model Clinic {
   waitlist      WaitlistEntry[]
   conversations Conversation[]
   staff         StaffUser[]
+  messageCosts  MessageCostLog[]
 }
 
 model Professional {
@@ -194,4 +195,19 @@ model StaffUser {
   role         String
 
   clinic Clinic @relation(fields: [clinicId], references: [id])
+}
+
+// Un registro por mensaje enviado, para facturar aparte a la clínica. Sin datos del paciente:
+// sobrevive al borrado de un paciente. Los precios por categoría van aparte (Meta los cambia).
+model MessageCostLog {
+  id          String   @id @default(cuid())
+  clinicId    String
+  waMessageId String   @unique
+  category    String // SERVICE | UTILITY | MARKETING | AUTHENTICATION
+  template    String?
+  createdAt   DateTime @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+
+  @@index([clinicId, createdAt])
 }

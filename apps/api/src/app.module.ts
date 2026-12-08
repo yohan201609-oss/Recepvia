@@ -1,4 +1,8 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Controller, Get, Module } from '@nestjs/common';
+import { Redis } from 'ioredis';
+import { WhatsAppModule } from './modules/channels/whatsapp/whatsapp.module.js';
+import { ConversationsModule } from './modules/conversations/conversations.module.js';
 import { SchedulingModule } from './modules/scheduling/scheduling.module.js';
 import { PrismaModule, PrismaService } from './prisma.service.js';
 
@@ -13,8 +17,22 @@ class HealthController {
   }
 }
 
+const WEEK_S = 7 * 86_400;
+
 @Module({
-  imports: [PrismaModule, SchedulingModule],
+  imports: [
+    PrismaModule,
+    BullModule.forRoot({
+      // BullMQ 6 en ESM pide un cliente ya creado. maxRetriesPerRequest: null lo exigen los workers.
+      connection: new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', { maxRetriesPerRequest: null }),
+      // Sin reintentos automáticos: el mensaje ya quedó guardado y un reintento lo saltaría como duplicado.
+      // Los jobs se conservan una semana: deduplican reintentos de Meta y los fallidos quedan para revisar.
+      defaultJobOptions: { attempts: 1, removeOnComplete: { age: WEEK_S }, removeOnFail: { age: WEEK_S } },
+    }),
+    SchedulingModule,
+    WhatsAppModule,
+    ConversationsModule,
+  ],
   controllers: [HealthController],
 })
 export class AppModule {}

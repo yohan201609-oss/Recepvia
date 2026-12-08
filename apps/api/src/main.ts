@@ -1,9 +1,7 @@
-import { existsSync } from 'node:fs';
+import './env.js';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 
-// En desarrollo el .env vive en la raíz del monorepo; en producción las variables vienen del entorno.
-if (existsSync('../../.env')) process.loadEnvFile('../../.env');
-
-const app = await NestFactory.create(AppModule);
+// rawBody: la firma X-Hub-Signature-256 de Meta se calcula sobre los bytes exactos del cuerpo.
+const app = await NestFactory.create(AppModule, { rawBody: true });
 await app.listen(process.env.PORT ?? 3001);
