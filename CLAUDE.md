@@ -357,8 +357,8 @@ APP_TIMEZONE=America/Santo_Domingo
 - [x] Marcado de inasistencias.
 
 ### Fase 5 — Panel (días 22–30)
-- [ ] Auth, guard de tenant.
-- [ ] Hoy, Agenda, Conversaciones (tomar control), Configuración, Resultados.
+- [x] Auth, guard de tenant.
+- [x] Hoy, Agenda, Conversaciones (tomar control), Configuración, Resultados.
 
 ### Fase 6 — Piloto
 - [ ] Desplegar en VPS con HTTPS.

@@ -58,7 +58,7 @@ describe('auth del panel', () => {
     const token = await login();
     const res = await me(token);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ clinicId, email, role: 'ADMIN', timezone: 'America/Santo_Domingo' });
+    expect(await res.json()).toMatchObject({ clinicId, email, role: 'ADMIN', timezone: 'America/Santo_Domingo', today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     expect((await me()).status).toBe(401);
     expect((await me('token-inventado')).status).toBe(401);
     // El email no distingue mayúsculas.

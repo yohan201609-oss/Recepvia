@@ -27,6 +27,6 @@ A route handler can return a web `Response`, a `ReadableStream` or an async gene
 
 Nest's packages are ESM only, and this project is ESM too: relative imports end in `.js`, `__dirname` doesn't exist (use `import.meta.dirname`), and tests run on Vitest, so mocks are `vi.fn()`, not `jest.fn()`.
 
-In this project, `src/main.ts` creates the app and listens on `PORT` (3001 by default), `src/app.module.ts` is the root module, and feature modules live in `src/modules/<dominio>`. Unit tests sit beside the code as `*.spec.ts`; The integration specs (`scheduling`, `proposals`, `conversations`, `agent`) run against the real Postgres from `docker-compose.yml`, and `reminders.spec.ts` also against its Redis (`pnpm db:up` first). Claude is never called in tests: `src/testing/fake-claude.ts` scripts its replies. Vitest runs them (`pnpm test`).
+In this project, `src/main.ts` creates the app and listens on `PORT` (3001 by default), `src/app.module.ts` is the root module, and feature modules live in `src/modules/<dominio>`. Unit tests sit beside the code as `*.spec.ts`; The integration specs (`scheduling`, `proposals`, `conversations`, `agent`, `auth`, `dashboard`) run against the real Postgres from `docker-compose.yml`, and `reminders.spec.ts` also against its Redis (`pnpm db:up` first). Claude is never called in tests: `src/testing/fake-claude.ts` scripts its replies. Vitest runs them (`pnpm test`).
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.

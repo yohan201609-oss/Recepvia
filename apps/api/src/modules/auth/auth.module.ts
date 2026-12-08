@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Module, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
+import { localDate } from '../../common/time.js';
 import { AuthService, type StaffPrincipal } from './auth.service.js';
 import { bearer, Staff, StaffGuard } from './staff.guard.js';
 
@@ -28,7 +29,9 @@ export class AuthController {
   @Get('me')
   @UseGuards(StaffGuard)
   me(@Staff() staff: StaffPrincipal) {
-    return staff;
+    // La hora la da la API: el panel no depende del reloj de su servidor para saber qué es "hoy" en la clínica.
+    const now = new Date();
+    return { ...staff, now: now.toISOString(), today: localDate(now, staff.timezone) };
   }
 }
 
