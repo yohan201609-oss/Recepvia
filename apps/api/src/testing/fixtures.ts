@@ -33,6 +33,8 @@ export async function createTestClinic(prisma: PrismaService, patients = 1) {
 
 export async function deleteTestClinic(prisma: PrismaService, clinicId: string) {
   const where = { clinicId };
+  await prisma.session.deleteMany({ where });
+  await prisma.staffUser.deleteMany({ where });
   await prisma.usageLog.deleteMany({ where });
   await prisma.proposal.deleteMany({ where });
   await prisma.message.deleteMany({ where: { conversation: where } });

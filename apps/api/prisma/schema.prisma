@@ -31,6 +31,7 @@ model Clinic {
   messageCosts  MessageCostLog[]
   proposals     Proposal[]
   usage         UsageLog[]
+  sessions      Session[]
 }
 
 model Professional {
@@ -196,9 +197,26 @@ model StaffUser {
   clinicId     String
   email        String @unique
   passwordHash String
-  role         String
+  role         String // ADMIN | STAFF
 
-  clinic Clinic @relation(fields: [clinicId], references: [id])
+  clinic   Clinic    @relation(fields: [clinicId], references: [id])
+  sessions Session[]
+
+  @@index([clinicId])
+}
+
+// Sesión del panel. El id es el SHA-256 del token: si se filtra la tabla, no sirve para entrar.
+model Session {
+  id          String   @id
+  staffUserId String
+  clinicId    String
+  expiresAt   DateTime @db.Timestamptz(3)
+  createdAt   DateTime @default(now())
+
+  staffUser StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+  clinic    Clinic    @relation(fields: [clinicId], references: [id])
+
+  @@index([staffUserId])
 }
 
 // Un registro por mensaje enviado, para facturar aparte a la clínica. Sin datos del paciente:

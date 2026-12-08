@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Controller, Get, Module } from '@nestjs/common';
 import { Redis } from 'ioredis';
+import { AuthModule } from './modules/auth/auth.module.js';
 import { WhatsAppModule } from './modules/channels/whatsapp/whatsapp.module.js';
 import { ConversationsModule } from './modules/conversations/conversations.module.js';
 import { RemindersModule } from './modules/reminders/reminders.module.js';
@@ -34,6 +35,7 @@ const WEEK_S = 7 * 86_400;
     WhatsAppModule,
     ConversationsModule,
     RemindersModule,
+    AuthModule,
   ],
   controllers: [HealthController],
 })
