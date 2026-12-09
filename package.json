@@ -9,6 +9,7 @@
     "dev:web": "pnpm --filter @recepvia/web dev",
     "db:migrate": "pnpm --filter @recepvia/api exec prisma migrate dev",
     "db:seed": "pnpm --filter @recepvia/api exec prisma db seed",
-    "staff:create": "pnpm --filter @recepvia/api exec tsx prisma/create-staff.ts"
+    "staff:create": "pnpm --filter @recepvia/api exec tsx prisma/create-staff.ts",
+    "clinic:create": "pnpm --filter @recepvia/api exec tsx prisma/create-clinic.ts"
   }
 }
