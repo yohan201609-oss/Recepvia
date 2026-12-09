@@ -168,6 +168,19 @@ export class SchedulingService {
     return appointment;
   }
 
+  /**
+   * Resultado de una cita ya empezada, desde el panel: COMPLETED o NO_SHOW. Sirve también para corregir el
+   * NO_SHOW automático. Solo citas que ya empezaron: marcar una futura liberaría su hueco sin cancelarla.
+   */
+  async setOutcome(clinicId: string, input: { appointmentId: string; status: 'COMPLETED' | 'NO_SHOW' }, now = new Date()): Promise<Appointment> {
+    const appt = await this.prisma.appointment.findFirst({
+      where: { id: input.appointmentId, clinicId, status: { in: [...ACTIVE, 'COMPLETED', 'NO_SHOW'] } },
+    });
+    if (!appt) throw new SchedulingError('NOT_FOUND', 'Cita no encontrada');
+    if (appt.startsAt > now) throw new SchedulingError('INVALID', 'La cita todavía no ha empezado');
+    return this.prisma.appointment.update({ where: { id: appt.id }, data: { status: input.status } });
+  }
+
   /** Confirma una cita activa del paciente (repetir el botón es inocuo). */
   async confirm(clinicId: string, input: { appointmentId: string; patientId: string }, now = new Date()): Promise<Appointment> {
     try {

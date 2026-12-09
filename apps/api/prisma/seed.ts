@@ -2,6 +2,7 @@
 import '../src/env.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { encrypt } from '../src/common/crypto.js';
+import { hashPassword } from '../src/modules/auth/password.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 
 const prisma = new PrismaClient({
@@ -17,12 +18,23 @@ const weekdays = [1, 2, 3, 4, 5].flatMap((weekday) => [
 ]);
 const saturdayMorning = { weekday: 6, start: '08:00', end: '12:00' };
 
-async function main() {
-  if (await prisma.clinic.findUnique({ where: { waPhoneNumberId: DEMO_WA_PHONE_ID } })) {
-    console.log('Seed ya aplicado; nada que hacer.');
-    return;
-  }
+// Usuario del panel solo para desarrollo. En producción se crean con contraseñas propias.
+const DEMO_STAFF_EMAIL = process.env.SEED_STAFF_EMAIL ?? 'admin@demo.recepvia.test';
+const DEMO_STAFF_PASSWORD = process.env.SEED_STAFF_PASSWORD ?? 'demo-recepvia-2030';
 
+async function main() {
+  const existing = await prisma.clinic.findUnique({ where: { waPhoneNumberId: DEMO_WA_PHONE_ID } });
+  const clinic = existing ?? (await createClinic());
+  if (!(await prisma.staffUser.findUnique({ where: { email: DEMO_STAFF_EMAIL } }))) {
+    await prisma.staffUser.create({
+      data: { clinicId: clinic.id, email: DEMO_STAFF_EMAIL, passwordHash: await hashPassword(DEMO_STAFF_PASSWORD), role: 'ADMIN' },
+    });
+    console.log(`Usuario del panel creado: ${DEMO_STAFF_EMAIL}`);
+  }
+  console.log(existing ? 'Clínica demo ya existía.' : `Seed listo: ${clinic.name} (${clinic.id})`);
+}
+
+async function createClinic() {
   const clinic = await prisma.clinic.create({
     data: {
       name: 'Clínica Dental Demo',
@@ -70,7 +82,7 @@ async function main() {
     },
   });
 
-  console.log(`Seed listo: ${clinic.name} (${clinic.id})`);
+  return clinic;
 }
 
 try {

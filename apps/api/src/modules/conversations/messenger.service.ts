@@ -7,7 +7,14 @@ import { WhatsAppClient, type OutboundContent } from '../channels/whatsapp/whats
 
 export type ConversationContext = { clinic: Clinic; patient: Patient; conversation: Conversation };
 
-const WINDOW_MS = 24 * 3_600_000;
+export const WINDOW_MS = 24 * 3_600_000;
+
+/** Texto libre fuera de la ventana de 24 h: WhatsApp solo admite plantillas. */
+export class OutsideWindowError extends Error {
+  constructor() {
+    super('Fuera de la ventana de 24 h: solo se pueden enviar plantillas');
+  }
+}
 
 @Injectable()
 export class MessengerService {
@@ -19,7 +26,7 @@ export class MessengerService {
   async send(ctx: ConversationContext, content: OutboundContent, now = new Date()): Promise<string> {
     const last = ctx.conversation.lastInboundAt;
     if (content.type !== 'template' && (!last || +now - +last >= WINDOW_MS))
-      throw new Error('Fuera de la ventana de 24 h: solo se pueden enviar plantillas');
+      throw new OutsideWindowError();
 
     const waMessageId = await this.whatsapp.send(
       { phoneNumberId: ctx.clinic.waPhoneNumberId, accessToken: decrypt(ctx.clinic.waAccessToken) },
