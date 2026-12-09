@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Module, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpException, HttpStatus, Module, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { localDate } from '../../common/time.js';
@@ -15,6 +15,7 @@ export class AuthController {
   @HttpCode(200)
   async login(@Body({ schema: loginSchema }) body: z.infer<typeof loginSchema>) {
     const session = await this.auth.login(body.email, body.password);
+    if (session === 'locked') throw new HttpException('Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.', HttpStatus.TOO_MANY_REQUESTS);
     if (!session) throw new UnauthorizedException('Email o contraseña incorrectos');
     return session;
   }

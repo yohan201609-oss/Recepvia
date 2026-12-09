@@ -27,6 +27,7 @@ async function run(fn: () => Promise<unknown>): Promise<FormState> {
 export async function login(_: FormState, fd: FormData): Promise<FormState> {
   const res = await apiPublic("/auth/login", { email: str(fd, "email"), password: String(fd.get("password") ?? "") });
   if (res.status === 401 || res.status === 400) return { error: "Email o contraseña incorrectos." };
+  if (res.status === 429) return { error: "Demasiados intentos. Espera 15 minutos e inténtalo de nuevo." };
   if (!res.ok) return { error: "No se pudo iniciar sesión. Intenta de nuevo." };
   const { token, expiresAt } = (await res.json()) as { token: string; expiresAt: string };
   (await cookies()).set(SESSION_COOKIE, token, {

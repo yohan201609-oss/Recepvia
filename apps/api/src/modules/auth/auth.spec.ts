@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { PrismaModule, PrismaService } from '../../prisma.service.js';
 import { createTestClinic, deleteTestClinic } from '../../testing/fixtures.js';
 import { AuthModule } from './auth.module.js';
+import { AuthService, LOCK_MS, MAX_FAILURES } from './auth.service.js';
 import { hashPassword, verifyPassword } from './password.js';
 
 const PASSWORD = 'clave-de-prueba-123';
@@ -52,6 +53,23 @@ describe('auth del panel', () => {
     expect((await post('/auth/login', { email, password: 'mala' })).status).toBe(401);
     expect((await post('/auth/login', { email: 'nadie@prueba.test', password: PASSWORD })).status).toBe(401);
     expect((await post('/auth/login', { email: 'no-es-email', password: PASSWORD })).status).toBe(400);
+  });
+
+  it('bloquea una cuenta tras 5 fallos durante 15 minutos, exista o no', async () => {
+    const nadie = `nadie-${crypto.randomUUID()}@prueba.test`;
+    for (let i = 0; i < MAX_FAILURES; i++) expect((await post('/auth/login', { email: nadie, password: 'mala' })).status).toBe(401);
+    const locked = await post('/auth/login', { email: nadie, password: 'mala' });
+    expect(locked.status).toBe(429);
+    expect(((await locked.json()) as { message: string }).message).toMatch(/Demasiados intentos/);
+
+    // Con la cuenta real y un reloj del pasado, para no dejarla bloqueada para el resto de pruebas.
+    const auth = app.get(AuthService);
+    expect((await post('/auth/login', { email, password: PASSWORD })).status).toBe(200); // un acierto borra los fallos previos
+    const t0 = new Date(Date.now() - 2 * LOCK_MS);
+    for (let i = 0; i < MAX_FAILURES; i++) expect(await auth.login(email, 'mala', t0)).toBeNull();
+    expect(await auth.login(email, PASSWORD, t0)).toBe('locked'); // ni con la contraseña buena
+    expect(await auth.login(email, PASSWORD, new Date(+t0 + LOCK_MS + 1))).toMatchObject({ token: expect.any(String) });
+    expect((await post('/auth/login', { email, password: PASSWORD })).status).toBe(200);
   });
 
   it('con sesión válida devuelve la clínica del usuario; sin ella, 401', async () => {
