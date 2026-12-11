@@ -1,0 +1,65 @@
+# Producción en un VPS (un solo servidor).
+#   1. DNS: un registro A de PANEL_DOMAIN apuntando al VPS; puertos 80 y 443 abiertos.
+#   2. .env junto a este archivo con las variables de .env.example más PANEL_DOMAIN y POSTGRES_PASSWORD
+#      (DATABASE_URL, REDIS_URL y API_URL los fija este archivo).
+#   3. docker compose -f docker-compose.prod.yml up -d --build   (la API aplica las migraciones al arrancar)
+#   4. Alta de cada clínica piloto:
+#      docker compose -f docker-compose.prod.yml exec -e WA_ACCESS_TOKEN=... api tsx prisma/create-clinic.ts "<nombre>" <phone_number_id> <email>
+#   5. En Meta, URL del webhook: https://PANEL_DOMAIN/webhooks/whatsapp con WA_VERIFY_TOKEN.
+name: recepvia-prod
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: recepvia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD}
+      POSTGRES_DB: recepvia
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recepvia"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"] # los recordatorios programados sobreviven a un reinicio
+    volumes:
+      - redisdata:/data
+
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://recepvia:${POSTGRES_PASSWORD}@postgres:5432/recepvia
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:3001
+    depends_on: [api]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      PANEL_DOMAIN: ${PANEL_DOMAIN:?falta PANEL_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [web, api]
+
+volumes:
+  pgdata:
+  redisdata:
+  caddydata:

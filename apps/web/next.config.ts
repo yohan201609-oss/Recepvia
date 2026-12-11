@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  output: "standalone", // imagen Docker mínima (apps/web/Dockerfile)
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

@@ -1,0 +1,11 @@
+# HTTPS automático (Let's Encrypt) para PANEL_DOMAIN. Desde internet solo se ve el panel y el webhook de Meta;
+# la API del panel (/auth, /dashboard) queda dentro de la red de Docker y solo la llama el servidor del panel.
+{$PANEL_DOMAIN} {
+	encode zstd gzip
+	handle /webhooks/* {
+		reverse_proxy api:3001
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
