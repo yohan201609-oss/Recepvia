@@ -217,7 +217,7 @@ El servicio de reservas captura el error de esta restricción y devuelve "ese ho
 |---|---|---|
 | `list_services` | — | servicios activos con duración, precio publicado y profesionales |
 | `get_clinic_info` | — | nombre, dirección, mapa y FAQ (horario, pagos, seguros…) |
-| `find_available_slots` | `serviceId`, `dateFrom`, `dateTo`, `professionalId?` | máx. 6 horarios (`startsAt` ISO con desfase + `label`) |
+| `find_available_slots` | `serviceId`, `dateFrom`, `dateTo`, `timeFrom?`, `timeTo?`, `professionalId?` | máx. 16 horarios (un día completo; si hay más, repartidos por el rango) y el agente muestra hasta 6 (`startsAt` ISO con desfase + `label`) |
 | `list_my_appointments` | — (usa el paciente de la conversación) | citas futuras del paciente |
 | `propose_booking` | `serviceId`, `professionalId`, `startsAt`, `patientName?` | propuesta pendiente o error con alternativas |
 | `propose_reschedule` | `appointmentId`, `newStartsAt` | propuesta pendiente o error con alternativas |

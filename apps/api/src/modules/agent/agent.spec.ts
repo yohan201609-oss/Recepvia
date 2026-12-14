@@ -93,6 +93,7 @@ describe('Agente (Postgres + Claude simulado)', () => {
       (req) => {
         const slots = toolResults(req)[0].result.slots as { startsAt: string; label: string }[];
         expect(slots[0]).toMatchObject({ startsAt: slotIso(THURSDAY, '08:00'), label: 'jueves 10 de enero, 8:00 am' });
+        expect(slots).toHaveLength(14); // el día completo, no una muestra
         return text(`El jueves tengo: ${slots.slice(0, 3).map((s) => s.label.split(', ')[1]).join(', ')}. ¿Cuál prefieres?`);
       },
     );

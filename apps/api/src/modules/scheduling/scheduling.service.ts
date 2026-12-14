@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { Prisma, type Appointment, type BookingSource } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma.service.js';
-import { fits, slotStarts, subtract, workingIntervals, type Interval, type WeeklyHours } from './availability.js';
+import { fits, slotStarts, spread, subtract, workingIntervals, type Interval, type WeeklyHours } from './availability.js';
 
 const ACTIVE = ['BOOKED', 'CONFIRMED'] as const;
 const MAX_SLOTS = 6;
@@ -49,13 +49,17 @@ export class SchedulingService {
     this.listeners.push(listener);
   }
 
-  /** Hasta 6 horarios libres para un servicio entre dos fechas locales (YYYY-MM-DD, inclusive). */
+  /**
+   * Hasta `max` (6) horarios libres para un servicio entre dos fechas locales (YYYY-MM-DD, inclusive), en orden.
+   * Si hay más, se reparten por todo el rango; con `near`, son los más cercanos a ese instante.
+   * timeFrom/timeTo (HH:mm locales): la cita empieza a partir de timeFrom y antes de timeTo.
+   */
   async findAvailableSlots(
     clinicId: string,
-    input: { serviceId: string; dateFrom: string; dateTo: string; professionalId?: string },
+    input: { serviceId: string; dateFrom: string; dateTo: string; professionalId?: string; timeFrom?: string; timeTo?: string; near?: Date; max?: number },
     now = new Date(),
   ): Promise<Slot[]> {
-    const { dateFrom, dateTo } = input;
+    const { dateFrom, dateTo, timeFrom = '00:00', timeTo = '24:00', near, max = MAX_SLOTS } = input;
     if (!isDate(dateFrom) || !isDate(dateTo) || dateTo < dateFrom) throw new SchedulingError('INVALID', 'Rango de fechas inválido');
     if (Date.parse(dateTo) - Date.parse(dateFrom) > MAX_RANGE_DAYS * DAY)
       throw new SchedulingError('INVALID', `El rango no puede pasar de ${MAX_RANGE_DAYS} días`);
@@ -77,11 +81,15 @@ export class SchedulingService {
     for (const p of professionals) {
       const free = subtract(working.get(p.id) ?? [], busy(p.id));
       for (const start of slotStarts(free, service.durationMinutes, STEP_MINUTES, now)) {
-        if (!byStart.has(+start))
+        const time = formatInTimeZone(start, tz, 'HH:mm');
+        if (time >= timeFrom && time < timeTo && !byStart.has(+start))
           byStart.set(+start, { startsAt: start, endsAt: plusMinutes(start, service.durationMinutes), professionalId: p.id, professionalName: p.name });
       }
     }
-    return [...byStart.values()].sort((a, b) => +a.startsAt - +b.startsAt).slice(0, MAX_SLOTS);
+    const slots = [...byStart.values()].sort((a, b) => +a.startsAt - +b.startsAt);
+    if (!near) return spread(slots, max);
+    const distance = (s: Slot) => Math.abs(+s.startsAt - +near);
+    return slots.sort((a, b) => distance(a) - distance(b)).slice(0, max).sort((a, b) => +a.startsAt - +b.startsAt);
   }
 
   async book(
@@ -419,11 +427,11 @@ export class SchedulingService {
     return new SchedulingError('SLOT_TAKEN', 'Ese horario se acaba de ocupar', await this.alternatives(clinicId, tz, professionalId, serviceId, near));
   }
 
-  /** Horarios libres del mismo profesional desde el día pedido hasta 2 días después. */
+  /** Los horarios libres del mismo profesional más cercanos al pedido, desde ese día hasta 2 días después. */
   private alternatives(clinicId: string, tz: string, professionalId: string, serviceId: string, near: Date) {
     const day = formatInTimeZone(near, tz, 'yyyy-MM-dd');
     const until = formatInTimeZone(new Date(+near + 2 * DAY), tz, 'yyyy-MM-dd');
-    return this.findAvailableSlots(clinicId, { serviceId, professionalId, dateFrom: day, dateTo: until });
+    return this.findAvailableSlots(clinicId, { serviceId, professionalId, dateFrom: day, dateTo: until, near });
   }
 }
 

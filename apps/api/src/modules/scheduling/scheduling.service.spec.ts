@@ -1,11 +1,13 @@
 // Integración contra Postgres real (requiere `pnpm db:up`). Crea su propia clínica y la borra al terminar.
 import { PrismaService } from '../../prisma.service.js';
 import { at, createTestClinic, deleteTestClinic, MONDAY } from '../../testing/fixtures.js';
+import { isoInZone } from '../../common/time.js';
 import { SchedulingError, SchedulingService } from './scheduling.service.js';
 
 const prisma = new PrismaService();
 const scheduling = new SchedulingService(prisma);
 
+const TUESDAY = '2030-01-08';
 let clinicId: string;
 let professionalId: string;
 let serviceId: string;
@@ -14,6 +16,12 @@ let patientIds: string[];
 const code = (p: Promise<unknown>) => p.then(() => 'OK', (e: unknown) => (e instanceof SchedulingError ? e.code : String(e)));
 const book = (patientId: string, startsAt: Date) =>
   scheduling.book(clinicId, { patientId, serviceId, professionalId, startsAt, source: 'STAFF' });
+
+/** Horas locales libres del lunes. */
+const starts = async (filter: { timeFrom?: string; timeTo?: string }) =>
+  (await scheduling.findAvailableSlots(clinicId, { serviceId, dateFrom: MONDAY, dateTo: MONDAY, ...filter })).map((s) =>
+    isoInZone(s.startsAt, 'America/Santo_Domingo').slice(11, 16),
+  );
 
 beforeAll(async () => {
   ({ clinicId, professionalId, serviceId, patientIds } = await createTestClinic(prisma, 11));
@@ -41,13 +49,25 @@ describe('SchedulingService (Postgres)', () => {
   });
 
   it('findAvailableSlots excluye la cita ocupada y respeta las contiguas', async () => {
-    const slots = await scheduling.findAvailableSlots(clinicId, { serviceId, dateFrom: MONDAY, dateTo: MONDAY });
-    const starts = slots.map((s) => +s.startsAt);
-    expect(slots).toHaveLength(6);
-    expect(starts).toContain(+at(MONDAY, '08:00'));
-    expect(starts).not.toContain(+at(MONDAY, '08:30'));
-    expect(starts).not.toContain(+at(MONDAY, '09:00'));
-    expect(starts).toContain(+at(MONDAY, '10:00'));
+    expect(await starts({ timeTo: '12:00' })).toEqual(['08:00', '10:00', '10:30', '11:00']);
+  });
+
+  it('findAvailableSlots cubre mañana y tarde, y filtra por hora local', async () => {
+    const day = await starts({});
+    expect(day).toHaveLength(6);
+    expect([day[0], day.at(-1)]).toEqual(['08:00', '17:00']);
+    expect(await starts({ timeFrom: '16:00' })).toEqual(['16:00', '16:30', '17:00']);
+    expect((await starts({ timeFrom: '14:30' }))[0]).toBe('14:30'); // la hora exacta pedida siempre sale si está libre
+    expect(await starts({ timeFrom: '18:00' })).toEqual([]);
+  });
+
+  it('las alternativas a un horario de la tarde son las más cercanas', async () => {
+    await book(patientIds[1], at(TUESDAY, '16:00'));
+    const err = await book(patientIds[2], at(TUESDAY, '16:00')).catch((e: unknown) => e);
+    // Martes ocupado de 4 a 5 pm, citas de 60 min: las 6 más cercanas a las 4 son todas de ese día.
+    expect((err as SchedulingError).alternatives.map((s) => +s.startsAt)).toEqual(
+      ['10:30', '11:00', '14:00', '14:30', '15:00', '17:00'].map((t) => +at(TUESDAY, t)),
+    );
   });
 
   it('rechaza horarios fuera de jornada y en bloqueos', async () => {

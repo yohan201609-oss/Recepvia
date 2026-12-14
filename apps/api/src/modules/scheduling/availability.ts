@@ -54,6 +54,12 @@ export function slotStarts(free: Interval[], durationMinutes: number, stepMinute
   return out;
 }
 
+/** Hasta `max` elementos repartidos por igual, incluidos el primero y el último. */
+export function spread<T>(items: T[], max: number): T[] {
+  if (items.length <= max) return items;
+  return Array.from({ length: max }, (_, i) => items[Math.round((i * (items.length - 1)) / (max - 1))]);
+}
+
 /** ¿Cabe [start, end) completo dentro de algún intervalo libre? */
 export function fits(free: Interval[], start: Date, end: Date): boolean {
   return free.some((f) => f.start <= start && end <= f.end);

@@ -16,6 +16,9 @@ export type TurnEffects = { proposal: ProposalDetails | null; handedOff: boolean
 
 const id = z.string().trim().min(1).max(64);
 const localDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato YYYY-MM-DD');
+// Un día entero de 8 horas cada 30 min: si el modelo recibe el día recortado, da por ocupadas las horas que faltan.
+const AGENT_MAX_SLOTS = 16;
+const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Formato HH:mm de 24 horas');
 const instant = z.iso.datetime({ offset: true }).describe('ISO 8601 con desfase, copiado de un startsAt de find_available_slots');
 
 export const toolSchemas = {
@@ -26,9 +29,11 @@ export const toolSchemas = {
       serviceId: id,
       dateFrom: localDay.describe('Primer día (YYYY-MM-DD, hora de la clínica)'),
       dateTo: localDay.describe('Último día inclusive (YYYY-MM-DD); máximo 14 días después de dateFrom'),
-      professionalId: id.optional(),
+      timeFrom: localTime.optional().describe('La cita empieza a esta hora o después (HH:mm). En la tarde: 12:00. Si pide una hora exacta, ponla aquí'),
+      timeTo: localTime.optional().describe('La cita empieza antes de esta hora (HH:mm). En la mañana: 12:00'),
+      professionalId: id.optional().describe('Solo si el paciente pide a un profesional concreto'),
     })
-    .describe('Hasta 6 horarios libres reales para un servicio entre dos fechas.'),
+    .describe('Horarios libres reales para un servicio entre dos fechas, máximo 16. Si hay más, devuelve una muestra repartida: para verlos todos, busca un solo día o usa timeFrom y timeTo.'),
   list_my_appointments: z.object({}).describe('Citas futuras activas del paciente de esta conversación.'),
   propose_booking: z
     .object({
@@ -96,8 +101,8 @@ export class AgentTools {
         return { services: await this.clinic.listServices(clinicId) };
       case 'find_available_slots': {
         const i = toolSchemas.find_available_slots.parse(input);
-        const slots = await this.scheduling.findAvailableSlots(clinicId, i, now);
-        return { slots: slots.map((s) => slotView(s, tz)), note: slots.length ? undefined : 'Sin horarios libres en ese rango' };
+        const slots = await this.scheduling.findAvailableSlots(clinicId, { ...i, max: AGENT_MAX_SLOTS }, now);
+        return { slots: slots.map((s) => slotView(s, tz)), note: slotsNote(slots.length) };
       }
       case 'list_my_appointments': {
         const appts = await this.scheduling.listUpcoming(clinicId, patientId, now);
@@ -164,6 +169,12 @@ export class AgentTools {
 
 const isToolName = (n: string): n is ToolName => Object.hasOwn(toolSchemas, n);
 const fail = (error: string): ToolOutcome => ({ result: { error }, isError: true });
+const slotsNote = (n: number) =>
+  n === 0
+    ? 'Sin horarios libres con esos filtros'
+    : n === AGENT_MAX_SLOTS
+      ? 'Puede haber más horarios libres que estos. Antes de decir que una hora no está disponible, búscala con timeFrom.'
+      : undefined;
 const slotView = (s: Slot, tz: string) => ({
   startsAt: isoInZone(s.startsAt, tz),
   label: formatLong(s.startsAt, tz),

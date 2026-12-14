@@ -1,4 +1,4 @@
-import { fits, slotStarts, subtract, workingIntervals, type WeeklyHours } from './availability.js';
+import { fits, slotStarts, spread, subtract, workingIntervals, type WeeklyHours } from './availability.js';
 
 const TZ = 'America/Santo_Domingo'; // UTC-4 todo el año
 const MONDAY = '2030-01-07';
@@ -69,6 +69,12 @@ describe('disponibilidad', () => {
 
   it('un bloqueo de todo el día elimina la disponibilidad', () => {
     expect(slots({ busy: [{ start: at(MONDAY, '00:00'), end: at(TUESDAY, '00:00') }] })).toEqual([]);
+  });
+
+  it('spread reparte incluyendo el primero y el último, sin repetir', () => {
+    expect(spread([1, 2, 3], 6)).toEqual([1, 2, 3]);
+    expect(spread([0, 1, 2, 3, 4, 5, 6], 6)).toEqual([0, 1, 2, 4, 5, 6]);
+    expect(spread(Array.from({ length: 11 }, (_, i) => i), 6)).toEqual([0, 2, 4, 6, 8, 10]);
   });
 
   it('fits valida que la cita entera quede dentro del horario', () => {

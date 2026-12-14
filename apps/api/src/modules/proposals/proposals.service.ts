@@ -156,7 +156,7 @@ export class ProposalsService {
       const from = new Date(Math.max(+now, +req(p.startsAt)));
       const slots = await this.scheduling.findAvailableSlots(
         clinicId,
-        { serviceId: target.serviceId, professionalId: target.professionalId, dateFrom: localDate(from, tz), dateTo: localDate(new Date(+from + 2 * DAY), tz) },
+        { serviceId: target.serviceId, professionalId: target.professionalId, dateFrom: localDate(from, tz), dateTo: localDate(new Date(+from + 2 * DAY), tz), near: from },
         now,
       );
       return { outcome: 'EXPIRED', kind: p.kind, alternatives: await this.offer(clinicId, p, slots, now) };
