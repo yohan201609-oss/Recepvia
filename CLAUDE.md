@@ -281,7 +281,7 @@ Reglas:
 - Aviso de privacidad y consentimiento en el primer mensaje del paciente (Ley 172-13). Guardar `optInAt`.
 - Token de WhatsApp y secretos cifrados en reposo; nunca en logs.
 - No loguear el cuerpo completo de mensajes en producción (solo IDs y metadatos).
-- Exportar y borrar datos de un paciente a petición (endpoint admin).
+- Exportar y borrar datos de un paciente a petición: panel → Configuración → Datos de un paciente, solo usuarios ADMIN. Borra también sus citas (salen de Resultados) y sus mensajes en la cola.
 - Pendiente: validar textos legales con un abogado antes de producción.
 
 ## 12. Estructura del repo

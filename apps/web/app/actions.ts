@@ -151,3 +151,21 @@ export async function saveProfessional(_: FormState, fd: FormData) {
   const body = { name: str(fd, "name"), active: fd.get("active") === "on", weeklyHours };
   return run(() => api(id ? `/dashboard/professionals/${encodeURIComponent(id)}` : "/dashboard/professionals", { method: id ? "PUT" : "POST", body }));
 }
+
+// --- Datos de un paciente (solo administradores; lo comprueba la API) ---
+
+export async function findPatient(_: FormState, fd: FormData): Promise<FormState> {
+  let id = "";
+  const res = await run(async () => {
+    ({ id } = await api<{ id: string }>("/dashboard/patients/find", { method: "POST", body: { phone: str(fd, "phone") } }));
+  });
+  if (res?.error) return res;
+  redirect(`/configuracion/pacientes/${encodeURIComponent(id)}`);
+}
+
+export async function erasePatient(_: FormState, fd: FormData): Promise<FormState> {
+  if (str(fd, "confirm") !== "BORRAR") return { error: "Escribe BORRAR para confirmar." };
+  const res = await run(() => api(`/dashboard/patients/${encodeURIComponent(str(fd, "id"))}`, { method: "DELETE" }));
+  if (res?.error) return res;
+  redirect("/configuracion/pacientes?borrado=1");
+}

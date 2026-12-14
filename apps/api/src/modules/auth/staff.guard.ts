@@ -1,5 +1,5 @@
 // Guard de tenant: exige "Authorization: Bearer <token>" de una sesión vigente y deja el StaffPrincipal en la petición.
-import { CanActivate, createParamDecorator, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, createParamDecorator, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthService, type StaffPrincipal } from './auth.service.js';
 
@@ -17,6 +17,15 @@ export class StaffGuard implements CanActivate {
     const staff = token ? await this.auth.principal(token) : null;
     if (!staff) throw new UnauthorizedException();
     req.staff = staff;
+    return true;
+  }
+}
+
+/** Solo administradores de la clínica. Va después de StaffGuard. */
+@Injectable()
+export class AdminGuard implements CanActivate {
+  canActivate(ctx: ExecutionContext): boolean {
+    if (ctx.switchToHttp().getRequest<WithStaff>().staff?.role !== 'ADMIN') throw new ForbiddenException('Solo un administrador de la clínica puede hacer esto');
     return true;
   }
 }

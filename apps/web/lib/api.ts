@@ -86,10 +86,19 @@ export type ConversationThread = {
   id: string;
   mode: "AGENT" | "HUMAN";
   lastInboundAt: string | null;
+  patientId: string;
   patient: { name: string | null; phone: string; optOutAt: string | null };
   messages: { id: string; direction: "IN" | "OUT"; type: string; body: string; createdAt: string }[];
   windowOpen: boolean;
   upcoming: { id: string; startsAt: string; status: Status; service: string; professional: string }[];
+};
+
+/** Lo que usa el panel de la copia de datos; el archivo lleva todo lo que devuelve la API. */
+export type PatientExport = {
+  paciente: { nombre: string | null; telefono: string };
+  citas: unknown[];
+  mensajes: unknown[];
+  listaDeEspera: unknown[];
 };
 
 export type WeeklyHours = { weekday: number; start: string; end: string }[];

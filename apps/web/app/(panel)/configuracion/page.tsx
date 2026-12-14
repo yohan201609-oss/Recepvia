@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { saveProfessional, saveService, updateClinic } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { Loading } from "@/components/loading";
-import { btn, card, h1, h2, input, label, muted } from "@/components/ui";
-import { api, type Config, type WeeklyHours } from "@/lib/api";
+import { btn, btnGhost, card, h1, h2, input, label, muted } from "@/components/ui";
+import { api, type Config, type Me, type WeeklyHours } from "@/lib/api";
 import { WEEKDAYS } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Configuración · Recepvia" };
@@ -18,7 +19,7 @@ export default function ConfigPage() {
 }
 
 async function Settings() {
-  const cfg = await api<Config>("/dashboard/config");
+  const [me, cfg] = await Promise.all([api<Me>("/auth/me"), api<Config>("/dashboard/config")]);
   return (
     <div className="flex flex-col gap-8">
       <h1 className={h1}>Configuración</h1>
@@ -45,6 +46,20 @@ async function Settings() {
         ))}
         <ProfessionalForm />
       </section>
+
+      {me.role === "ADMIN" && (
+        <section className={`${card} flex flex-wrap items-center justify-between gap-3`} aria-labelledby="privacidad">
+          <div>
+            <h2 id="privacidad" className={h2}>
+              Datos de un paciente
+            </h2>
+            <p className={muted}>Descarga una copia o borra los datos de un paciente cuando lo pida.</p>
+          </div>
+          <Link href="/configuracion/pacientes" className={btnGhost}>
+            Buscar paciente
+          </Link>
+        </section>
+      )}
     </div>
   );
 }

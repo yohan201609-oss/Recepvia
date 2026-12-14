@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { OutsideWindowError } from '../conversations/messenger.service.js';
 import { SchedulingError } from '../scheduling/scheduling.service.js';
 import type { StaffPrincipal } from '../auth/auth.service.js';
-import { Staff, StaffGuard } from '../auth/staff.guard.js';
+import { AdminGuard, Staff, StaffGuard } from '../auth/staff.guard.js';
+import { PatientsService } from '../patients/patients.service.js';
 import { DashboardService } from './dashboard.service.js';
 
 const id = z.string().trim().min(1).max(64);
@@ -30,6 +31,7 @@ export const schemas = {
   timeOff: z.object({ professionalId: id.nullable().default(null), from: localDateTime, to: localDateTime, reason: optionalText(120) }),
   mode: z.object({ mode: z.enum(['AGENT', 'HUMAN']) }),
   reply: z.object({ text: z.string().trim().min(1).max(4096) }),
+  findPatient: z.object({ phone: z.string().trim().min(7).max(25) }),
   clinic: z.object({
     name: z.string().trim().min(1).max(120),
     address: optionalText(200),
@@ -71,7 +73,10 @@ class DomainErrorFilter implements ExceptionFilter {
 @UseGuards(StaffGuard)
 @UseFilters(DomainErrorFilter)
 export class DashboardController {
-  constructor(private readonly dashboard: DashboardService) {}
+  constructor(
+    private readonly dashboard: DashboardService,
+    private readonly patients: PatientsService,
+  ) {}
 
   @Get('agenda')
   agenda(@Staff() s: StaffPrincipal, @Query({ schema: schemas.agenda }) q: z.infer<typeof schemas.agenda>) {
@@ -155,6 +160,27 @@ export class DashboardController {
   @Put('professionals/:id')
   updateProfessional(@Staff() s: StaffPrincipal, @Param('id', { schema: id }) profId: string, @Body({ schema: schemas.professional }) b: z.infer<typeof schemas.professional>) {
     return this.dashboard.saveProfessional(s.clinicId, profId, b);
+  }
+
+  // Datos de un paciente (Ley 172-13), solo administradores. La búsqueda es POST para que el teléfono no quede en URLs ni logs.
+  @Post('patients/find')
+  @HttpCode(200)
+  @UseGuards(AdminGuard)
+  findPatient(@Staff() s: StaffPrincipal, @Body({ schema: schemas.findPatient }) b: z.infer<typeof schemas.findPatient>) {
+    return this.patients.findByPhone(s.clinicId, b.phone);
+  }
+
+  @Get('patients/:id')
+  @UseGuards(AdminGuard)
+  exportPatient(@Staff() s: StaffPrincipal, @Param('id', { schema: id }) patientId: string) {
+    return this.patients.export(s.clinicId, patientId);
+  }
+
+  @Delete('patients/:id')
+  @HttpCode(204)
+  @UseGuards(AdminGuard)
+  erasePatient(@Staff() s: StaffPrincipal, @Param('id', { schema: id }) patientId: string) {
+    return this.patients.erase(s.clinicId, patientId, s.userId);
   }
 
   @Get('results')

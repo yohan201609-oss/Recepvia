@@ -92,6 +92,11 @@ async function Thread({ params }: Pick<PageProps<"/conversaciones/[id]">, "param
           ) : (
             <p className={`${muted} mt-2`}>Ninguna.</p>
           )}
+          {me.role === "ADMIN" && (
+            <Link href={`/configuracion/pacientes/${c.patientId}`} className="mt-4 block text-xs text-zinc-500 underline underline-offset-2 hover:text-zinc-800">
+              Exportar o borrar sus datos
+            </Link>
+          )}
         </aside>
       </div>
     </div>

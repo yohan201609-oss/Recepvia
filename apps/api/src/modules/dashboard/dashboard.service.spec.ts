@@ -1,12 +1,13 @@
 // Integración contra Postgres (requiere `pnpm db:up`). WhatsApp se sustituye por un cliente falso.
 import { NotFoundException } from '@nestjs/common';
+import { normalizePhone } from '../../common/phone.js';
 import { PrismaService } from '../../prisma.service.js';
 import { at, createTestClinic, deleteTestClinic, MONDAY } from '../../testing/fixtures.js';
 import type { OutboundContent, WhatsAppClient } from '../channels/whatsapp/whatsapp.client.js';
 import { MessengerService, OutsideWindowError } from '../conversations/messenger.service.js';
 import { SchedulingError, SchedulingService } from '../scheduling/scheduling.service.js';
 import { schemas } from './dashboard.controller.js';
-import { DashboardService, normalizePhone } from './dashboard.service.js';
+import { DashboardService } from './dashboard.service.js';
 
 const prisma = new PrismaService();
 const scheduling = new SchedulingService(prisma);

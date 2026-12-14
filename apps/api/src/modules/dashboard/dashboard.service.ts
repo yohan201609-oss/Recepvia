@@ -2,6 +2,7 @@
 // Las fechas entran como fecha/hora local de la clínica y se guardan en UTC.
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
+import { normalizePhone } from '../../common/phone.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma.service.js';
 import { MessengerService, WINDOW_MS } from '../conversations/messenger.service.js';
@@ -262,13 +263,6 @@ export class DashboardService {
     const c = await this.prisma.clinic.findUniqueOrThrow({ where: { id: clinicId }, select: { timezone: true } });
     return c.timezone;
   }
-}
-
-/** Teléfono a E.164. Diez dígitos se toman como número dominicano / NANP (+1). */
-export function normalizePhone(raw: string): string | null {
-  const digits = raw.replace(/\D/g, '');
-  const e164 = raw.trim().startsWith('+') ? `+${digits}` : digits.length === 10 ? `+1${digits}` : digits.length === 11 && digits.startsWith('1') ? `+${digits}` : null;
-  return e164 && /^\+[1-9]\d{7,14}$/.test(e164) ? e164 : null;
 }
 
 const addDays = (date: string, n: number) => {
