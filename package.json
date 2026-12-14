@@ -7,6 +7,7 @@
     "db:down": "docker compose down",
     "dev:api": "pnpm --filter @recepvia/api start:dev",
     "dev:web": "pnpm --filter @recepvia/web dev",
+    "chat": "pnpm --filter @recepvia/api exec tsx scripts/chat.ts",
     "db:migrate": "pnpm --filter @recepvia/api exec prisma migrate dev",
     "db:seed": "pnpm --filter @recepvia/api exec prisma db seed",
     "staff:create": "pnpm --filter @recepvia/api exec tsx prisma/create-staff.ts",

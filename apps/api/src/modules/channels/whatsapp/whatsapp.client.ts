@@ -14,8 +14,9 @@ export class WhatsAppClient {
   /** Envía y devuelve el waMessageId. */
   async send(creds: WhatsAppCredentials, to: string, content: OutboundContent): Promise<string> {
     const version = process.env.WA_GRAPH_API_VERSION;
-    if (!version) throw new Error('Falta WA_GRAPH_API_VERSION');
-    const res = await fetch(`https://graph.facebook.com/${version}/${creds.phoneNumberId}/messages`, {
+    const simulator = process.env.WA_GRAPH_URL; // solo desarrollo: scripts/chat.ts hace de Meta
+    if (!simulator && !version) throw new Error('Falta WA_GRAPH_API_VERSION');
+    const res = await fetch(`${simulator || `https://graph.facebook.com/${version}`}/${creds.phoneNumberId}/messages`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${creds.accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: to.replace(/^\+/, ''), ...toPayload(content) }),
