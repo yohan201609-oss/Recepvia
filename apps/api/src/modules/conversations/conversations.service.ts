@@ -38,9 +38,9 @@ export class ConversationsService {
     const receivedAt = new Date(msg.timestamp);
 
     // El worker procesa de a uno (concurrencia 1), así que buscar y crear no compite consigo mismo.
-    const existing = await this.prisma.patient.findUnique({ where: { clinicId_phone: { clinicId, phone: msg.from } } });
     const patient =
-      existing ?? (await this.prisma.patient.create({ data: { clinicId, phone: msg.from, name: msg.profileName, optInAt: receivedAt } }));
+      (await this.prisma.patient.findUnique({ where: { clinicId_phone: { clinicId, phone: msg.from } } })) ??
+      (await this.prisma.patient.create({ data: { clinicId, phone: msg.from, name: msg.profileName } }));
     const conversation = await this.prisma.conversation.upsert({
       where: { clinicId_patientId: { clinicId, patientId: patient.id } },
       create: { clinicId, patientId: patient.id, lastInboundAt: receivedAt },
@@ -57,7 +57,11 @@ export class ConversationsService {
     }
 
     const ctx: ConversationContext = { clinic, patient, conversation };
-    if (!existing) await this.reply(ctx, privacyNotice(clinic.name));
+    // También para pacientes que creó la clínica en el panel. optInAt se guarda tras enviar: si el envío falla, se repite en el próximo mensaje.
+    if (!patient.optInAt) {
+      await this.reply(ctx, privacyNotice(clinic.name));
+      await this.prisma.patient.update({ where: { id: patient.id }, data: { optInAt: receivedAt } });
+    }
 
     const command = msg.kind === 'text' ? normalize(msg.text) : '';
     if (OPT_OUT.has(command)) {

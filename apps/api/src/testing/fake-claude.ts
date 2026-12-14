@@ -34,6 +34,7 @@ export class FakeClaude implements ClaudeClient {
   async createMessage(req: ClaudeRequest): Promise<ClaudeResponse> {
     this.calls.push(structuredClone(req));
     if (this.failWith) throw this.failWith;
+    if (req.messages.at(-1)?.role !== 'user') throw new Error('400 The conversation must end with a user message'); // como la API real
     const next = this.steps.shift();
     return next ? next(req) : text('¿En qué te puedo ayudar?');
   }

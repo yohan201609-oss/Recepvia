@@ -49,7 +49,7 @@ const book = (patientId: string, hhmm: string) =>
 
 beforeAll(async () => {
   f = await createTestClinic(prisma, 2);
-  // Los pacientes del fixture ya existen: un primer mensaje los deja con conversación abierta sin aviso de privacidad.
+  // Un primer mensaje deja a los pacientes del fixture con conversación abierta y el aviso de privacidad ya enviado.
   for (const from of PHONE) await say('Hola', from);
   sent.length = 0;
 });
@@ -81,6 +81,17 @@ describe('ConversationsService (Postgres)', () => {
     await conversations.handleInbound(msg, NOW);
     expect(sent.length).toBe(before);
     expect(await prisma.message.count({ where: { waMessageId: msg.waMessageId } })).toBe(1);
+  });
+
+  it('paciente creado desde el panel: recibe el aviso en su primer mensaje y no en el segundo', async () => {
+    const phone = '+18095559998';
+    const { id } = await prisma.patient.create({ data: { clinicId: f.clinicId, phone, name: 'Rosa' } });
+    const notices = () => sent.filter((s) => s.to === phone && 'text' in s.content && s.content.text.includes('Ley 172-13')).length;
+    await say('Hola', phone);
+    expect(notices()).toBe(1);
+    expect((await prisma.patient.findUniqueOrThrow({ where: { id } })).optInAt).toEqual(NOW);
+    await say('Hola otra vez', phone);
+    expect(notices()).toBe(1);
   });
 
   it('BAJA / "no más!" desactivan los recordatorios y ALTA los reactiva', async () => {

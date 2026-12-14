@@ -110,6 +110,8 @@ export class AgentService {
       else turns.push({ role, content: body });
     }
     while (turns[0]?.role === 'assistant') turns.shift();
+    // Claude exige que el último turno sea del paciente; tras su primer mensaje lo último guardado es el aviso de privacidad.
+    while (turns.at(-1)?.role === 'assistant') turns.pop();
     return turns;
   }
 
