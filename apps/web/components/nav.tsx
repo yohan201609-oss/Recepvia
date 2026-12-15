@@ -2,14 +2,15 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { Icon, type IconName } from "@/components/icons";
 
-const LINKS = [
-  { href: "/", label: "Hoy" },
-  { href: "/agenda", label: "Agenda" },
-  { href: "/conversaciones", label: "Conversaciones" },
-  { href: "/configuracion", label: "Configuración" },
-  { href: "/resultados", label: "Resultados" },
-] as const;
+const LINKS: { href: string; label: string; icon: IconName }[] = [
+  { href: "/", label: "Hoy", icon: "today" },
+  { href: "/agenda", label: "Agenda", icon: "calendar" },
+  { href: "/conversaciones", label: "Conversaciones", icon: "chat" },
+  { href: "/resultados", label: "Resultados", icon: "chart" },
+  { href: "/configuracion", label: "Configuración", icon: "settings" },
+];
 
 const REFRESH_MS = 20_000;
 
@@ -50,11 +51,11 @@ export function Nav({ pending }: { pending: number }) {
   return <NavLinks path={path} pending={pending} />;
 }
 
-/** Los mismos enlaces sin resaltar, para el fallback mientras llega la ruta. */
+/** Los mismos enlaces sin resaltar, para el fallback mientras llega la ruta. En móvil, fila con scroll; en escritorio, columna. */
 export function NavLinks({ path, pending = 0 }: { path: string; pending?: number }) {
   return (
-    <nav aria-label="Secciones" className="flex flex-wrap gap-1">
-      {LINKS.map(({ href, label }) => {
+    <nav aria-label="Secciones" className="-mx-1 flex gap-1 overflow-x-auto px-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
+      {LINKS.map(({ href, label, icon }) => {
         const active = href === "/" ? path === "/" : !!path && path.startsWith(href);
         const count = href === "/conversaciones" ? pending : 0;
         return (
@@ -62,11 +63,12 @@ export function NavLinks({ path, pending = 0 }: { path: string; pending?: number
             key={href}
             href={href}
             aria-current={active ? "page" : undefined}
-            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm ${active ? "bg-teal-50 font-medium text-teal-800" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"}`}
+            className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-amber-300 ${active ? "bg-white/15 font-medium text-white shadow-inner" : "text-teal-100/80 hover:bg-white/10 hover:text-white"}`}
           >
+            <Icon name={icon} className={`size-5 ${active ? "text-amber-300" : "text-teal-300/70"}`} />
             {label}
             {count > 0 && (
-              <span className="rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-5 text-white">
+              <span className="ml-auto rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-5 text-white">
                 {count}
                 <span className="sr-only"> {count === 1 ? "espera" : "esperan"} a alguien del equipo</span>
               </span>

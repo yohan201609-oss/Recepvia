@@ -7,7 +7,28 @@
 
 /* El panel es claro siempre: se usa en recepción, a pantalla completa y con mucha luz. */
 body {
-  background: #f8fafb;
+  background: #f6f4f0;
   color: #18181b;
   font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+/* Panel lateral (popover nativo): entra desde la derecha. */
+[popover].drawer {
+  inset: 0 0 0 auto;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  transition: translate 0.2s ease, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
+  translate: 100% 0;
+}
+[popover].drawer:popover-open {
+  translate: 0 0;
+}
+@starting-style {
+  [popover].drawer:popover-open {
+    translate: 100% 0;
+  }
+}
+[popover].drawer::backdrop {
+  background: rgb(24 24 27 / 0.35);
 }

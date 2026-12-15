@@ -12,17 +12,24 @@ export function ActionForm({
   className,
   reset = false,
   confirm,
+  saved,
 }: {
   action: Action;
   children: ReactNode;
   className?: string;
   reset?: boolean;
   confirm?: string;
+  /** Texto breve que se muestra al guardar bien, cuando el cambio no se ve en otro sitio. */
+  saved?: string;
 }) {
   const ref = useRef<HTMLFormElement>(null);
   const [state, dispatch, pending] = useActionState<FormState, FormData>(async (prev, fd) => {
     const next = await action(prev, fd);
-    if (reset && next?.ok) ref.current?.reset();
+    if (next?.ok) {
+      if (reset) ref.current?.reset();
+      // Dentro de un panel lateral (Drawer), guardar bien lo cierra.
+      ref.current?.closest<HTMLElement>("[popover]")?.hidePopover();
+    }
     return next;
   }, null);
 
@@ -41,12 +48,17 @@ export function ActionForm({
         {children}
       </fieldset>
       {state?.error && (
-        <p role="alert" className="col-span-full basis-full text-sm text-red-700">
+        <p role="alert" className="col-span-full basis-full rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
           {state.error}
         </p>
       )}
+      {state?.ok && saved && !state.notice && (
+        <p role="status" className="col-span-full flex items-center gap-1.5 text-sm font-medium text-emerald-700">
+          ✓ {saved}
+        </p>
+      )}
       {state?.notice && (
-        <p role="status" className="col-span-full basis-full text-sm text-zinc-700">
+        <p role="status" className="col-span-full basis-full rounded-lg bg-stone-100 px-3 py-2 text-sm text-stone-800">
           {state.notice}
         </p>
       )}

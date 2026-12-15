@@ -3,59 +3,90 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { saveProfessional, saveService, updateClinic } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { HoursEditor } from "@/components/hours-editor";
+import { Icon, type IconName } from "@/components/icons";
 import { Loading } from "@/components/loading";
-import { btn, btnGhost, card, h1, h2, input, label, muted } from "@/components/ui";
-import { api, type Config, type Me, type WeeklyHours } from "@/lib/api";
-import { WEEKDAYS } from "@/lib/format";
+import { PageHeader } from "@/components/page";
+import { btn, btnSecondary, card, h2, hint, initials, input, label, muted, proColor } from "@/components/ui";
+import { api, type Config, type Me } from "@/lib/api";
 
 export const metadata: Metadata = { title: "Configuración · Recepvia" };
 
-export default function ConfigPage() {
+const TABS: { id: string; label: string; icon: IconName; admin?: boolean }[] = [
+  { id: "clinica", label: "Clínica", icon: "today" },
+  { id: "servicios", label: "Servicios", icon: "check" },
+  { id: "profesionales", label: "Profesionales y horarios", icon: "user" },
+  { id: "privacidad", label: "Datos de pacientes", icon: "shield", admin: true },
+];
+
+export default function ConfigPage({ searchParams }: PageProps<"/configuracion">) {
   return (
     <Suspense fallback={<Loading />}>
-      <Settings />
+      <Settings searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Settings() {
-  const [me, cfg] = await Promise.all([api<Me>("/auth/me"), api<Config>("/dashboard/config")]);
+async function Settings({ searchParams }: Pick<PageProps<"/configuracion">, "searchParams">) {
+  const [me, cfg, { seccion }] = await Promise.all([api<Me>("/auth/me"), api<Config>("/dashboard/config"), searchParams]);
+  const tabs = TABS.filter((t) => !t.admin || me.role === "ADMIN");
+  const tab = tabs.find((t) => t.id === seccion)?.id ?? "clinica";
+
   return (
-    <div className="flex flex-col gap-8">
-      <h1 className={h1}>Configuración</h1>
-      <ClinicForm clinic={cfg.clinic} />
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Configuración" subtitle="Lo que el asistente sabe de la clínica y cuándo puede agendar." />
 
-      <section className="flex flex-col gap-3" aria-labelledby="servicios">
-        <h2 id="servicios" className="text-lg font-semibold">
-          Servicios
-        </h2>
-        <p className={muted}>El asistente solo ofrece los servicios activos, con su duración y el precio publicado.</p>
-        {cfg.services.map((s) => (
-          <ServiceForm key={s.id} service={s} professionals={cfg.professionals} />
+      <nav aria-label="Apartados" className="-mx-1 flex gap-1 overflow-x-auto border-b border-stone-200 px-1">
+        {tabs.map((t) => (
+          <Link
+            key={t.id}
+            href={`/configuracion?seccion=${t.id}`}
+            scroll={false}
+            aria-current={t.id === tab ? "page" : undefined}
+            className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm ${t.id === tab ? "border-teal-700 font-medium text-teal-900" : "border-transparent text-stone-600 hover:border-stone-300 hover:text-stone-900"}`}
+          >
+            <Icon name={t.icon} className="size-4" />
+            {t.label}
+          </Link>
         ))}
-        <ServiceForm professionals={cfg.professionals} />
-      </section>
+      </nav>
 
-      <section className="flex flex-col gap-3" aria-labelledby="profesionales">
-        <h2 id="profesionales" className="text-lg font-semibold">
-          Profesionales y horarios
-        </h2>
-        <p className={muted}>Un día por línea, con tramos como 08:00-12:00, 14:00-18:00. Vacío = no trabaja ese día.</p>
-        {cfg.professionals.map((p) => (
-          <ProfessionalForm key={p.id} professional={p} />
-        ))}
-        <ProfessionalForm />
-      </section>
+      {tab === "clinica" && <ClinicForm clinic={cfg.clinic} />}
 
-      {me.role === "ADMIN" && (
-        <section className={`${card} flex flex-wrap items-center justify-between gap-3`} aria-labelledby="privacidad">
-          <div>
-            <h2 id="privacidad" className={h2}>
-              Datos de un paciente
-            </h2>
-            <p className={muted}>Descarga una copia o borra los datos de un paciente cuando lo pida.</p>
+      {tab === "servicios" && (
+        <section className="flex flex-col gap-3" aria-label="Servicios">
+          <p className={muted}>El asistente solo ofrece los servicios activos, con su duración y el precio publicado.</p>
+          {cfg.services.map((s) => (
+            <ServiceForm key={s.id} service={s} professionals={cfg.professionals} />
+          ))}
+          <ServiceForm professionals={cfg.professionals} />
+        </section>
+      )}
+
+      {tab === "profesionales" && (
+        <section className="flex flex-col gap-4" aria-label="Profesionales y horarios">
+          <p className={muted}>El asistente solo ofrece horas dentro de estos tramos. Para vacaciones o un día libre, usa «Bloquear» en la Agenda.</p>
+          {cfg.professionals.map((p, i) => (
+            <ProfessionalForm key={p.id} professional={p} index={i} />
+          ))}
+          <ProfessionalForm key={`nuevo-${cfg.professionals.length}`} index={cfg.professionals.length} />
+        </section>
+      )}
+
+      {tab === "privacidad" && (
+        <section className={`${card} flex flex-wrap items-center justify-between gap-4`} aria-labelledby="privacidad">
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-stone-100 text-stone-600">
+              <Icon name="shield" />
+            </span>
+            <div>
+              <h2 id="privacidad" className={h2}>
+                Datos de un paciente
+              </h2>
+              <p className={muted}>Descarga una copia o borra los datos de un paciente cuando lo pida (Ley 172-13).</p>
+            </div>
           </div>
-          <Link href="/configuracion/pacientes" className={btnGhost}>
+          <Link href="/configuracion/pacientes" className={btnSecondary}>
             Buscar paciente
           </Link>
         </section>
@@ -69,47 +100,53 @@ function ClinicForm({ clinic }: { clinic: Config["clinic"] }) {
     .map(([k, v]) => `${k}: ${v}`)
     .join("\n");
   return (
-    <section className={card} aria-labelledby="clinica">
-      <h2 id="clinica" className={h2}>
-        Datos de la clínica
-      </h2>
-      <ActionForm action={updateClinic} className="mt-3 grid gap-3 md:grid-cols-2">
-        <label className={label}>
-          Nombre
-          <input name="name" required maxLength={120} defaultValue={clinic.name} className={input} />
-        </label>
-        <label className={label}>
-          Dirección
-          <input name="address" maxLength={200} defaultValue={clinic.address ?? ""} className={input} />
-        </label>
-        <label className={`${label} md:col-span-2`}>
-          Enlace de Google Maps
-          <input name="mapsUrl" type="url" maxLength={500} placeholder="https://maps.google.com/…" defaultValue={clinic.mapsUrl ?? ""} className={input} />
-        </label>
-        <label className={`${label} md:col-span-2`}>
-          Preguntas frecuentes
-          <span className="text-xs font-normal text-zinc-500">
-            Una por línea como tema: texto (por ejemplo horario, pagos, seguros, telefono). El asistente solo responde con esto.
-          </span>
-          <textarea name="faq" rows={6} defaultValue={faq} className={`${input} font-mono text-xs`} />
-        </label>
-        <div className="md:col-span-2">
-          <button type="submit" className={btn}>
-            Guardar
-          </button>
-        </div>
-      </ActionForm>
-    </section>
+    <ActionForm action={updateClinic} saved="Cambios guardados." className={`${card} grid gap-5 md:grid-cols-2`}>
+      <div className="md:col-span-2">
+        <h2 className={h2}>Datos de la clínica</h2>
+        <p className={muted}>El asistente los usa para responder dónde están y cómo llegar.</p>
+      </div>
+      <label className={label}>
+        Nombre
+        <input name="name" required maxLength={120} defaultValue={clinic.name} className={input} />
+      </label>
+      <label className={label}>
+        Dirección
+        <input name="address" maxLength={200} defaultValue={clinic.address ?? ""} className={input} />
+      </label>
+      <label className={`${label} md:col-span-2`}>
+        Enlace de Google Maps
+        <input name="mapsUrl" type="url" maxLength={500} placeholder="https://maps.google.com/…" defaultValue={clinic.mapsUrl ?? ""} className={input} />
+      </label>
+      <label className={`${label} md:col-span-2`}>
+        Preguntas frecuentes
+        <span className={hint}>
+          Una por línea, con el tema y dos puntos: <code className="rounded bg-stone-100 px-1 text-stone-700">pagos: Efectivo, tarjeta y transferencia.</code> El asistente
+          solo responde con esto; lo que no esté aquí lo pasa al equipo.
+        </span>
+        <textarea name="faq" rows={7} defaultValue={faq} className={`${input} font-mono text-[13px] leading-relaxed`} />
+      </label>
+      <div className="flex justify-end border-t border-stone-100 pt-4 md:col-span-2">
+        <button type="submit" className={btn}>
+          Guardar cambios
+        </button>
+      </div>
+    </ActionForm>
   );
 }
 
 function ServiceForm({ service, professionals }: { service?: Config["services"][number]; professionals: Config["professionals"] }) {
   return (
-    <ActionForm action={saveService} reset={!service} className={`${card} grid gap-3 md:grid-cols-[2fr_1fr_1.5fr_auto]`}>
+    <ActionForm
+      action={saveService}
+      reset={!service}
+      saved={service ? "Guardado." : "Servicio añadido."}
+      className={`${card} grid gap-4 md:grid-cols-[2fr_1fr_1.5fr] ${service ? "" : "border-dashed bg-stone-50/60 shadow-none"} ${service && !service.active ? "opacity-70" : ""}`}
+    >
       {service && <input type="hidden" name="id" value={service.id} />}
+      {!service && <p className="text-sm font-semibold text-stone-900 md:col-span-3">Añadir un servicio</p>}
       <label className={label}>
-        {service ? "Servicio" : "Nuevo servicio"}
-        <input name="name" required maxLength={80} defaultValue={service?.name} className={input} />
+        Servicio
+        <input name="name" required maxLength={80} defaultValue={service?.name} placeholder={service ? undefined : "Ej.: Ortodoncia"} className={input} />
       </label>
       <label className={label}>
         Duración (min)
@@ -119,61 +156,62 @@ function ServiceForm({ service, professionals }: { service?: Config["services"][
         Precio publicado
         <input name="priceText" maxLength={60} placeholder="Desde RD$1,500" defaultValue={service?.priceText ?? ""} className={input} />
       </label>
-      <label className="flex items-center gap-2 self-end pb-2 text-sm text-zinc-700">
-        <input name="active" type="checkbox" defaultChecked={service?.active ?? true} /> Activo
-      </label>
       <fieldset className="md:col-span-3">
-        <legend className="text-sm font-medium text-zinc-700">Lo hacen</legend>
-        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+        <legend className="text-sm font-medium text-stone-700">Lo hacen</legend>
+        <div className="mt-2 flex flex-wrap gap-2">
           {professionals.map((p) => (
-            <label key={p.id} className="flex items-center gap-2 text-sm text-zinc-700">
-              <input type="checkbox" name="professionalIds" value={p.id} defaultChecked={service?.professionalIds.includes(p.id)} /> {p.name}
+            <label
+              key={p.id}
+              className="flex cursor-pointer items-center gap-2 rounded-full border border-stone-300 bg-white px-3 py-1 text-sm text-stone-700 has-checked:border-teal-600 has-checked:bg-teal-50 has-checked:text-teal-900"
+            >
+              <input type="checkbox" name="professionalIds" value={p.id} defaultChecked={service?.professionalIds.includes(p.id)} className="accent-teal-700" /> {p.name}
             </label>
           ))}
         </div>
       </fieldset>
-      <div className="self-end">
-        <button type="submit" className={btn}>
-          {service ? "Guardar" : "Añadir"}
+      <div className="flex items-center justify-between gap-3 border-t border-stone-100 pt-4 md:col-span-3">
+        <label className="flex items-center gap-2 text-sm text-stone-700">
+          <input name="active" type="checkbox" defaultChecked={service?.active ?? true} className="accent-teal-700" /> Activo: el asistente lo ofrece
+        </label>
+        <button type="submit" className={service ? btnSecondary : btn}>
+          {service ? "Guardar" : "Añadir servicio"}
         </button>
       </div>
     </ActionForm>
   );
 }
 
-/** "08:00-12:00, 14:00-18:00" para un día. */
-const dayText = (hours: WeeklyHours, weekday: number) =>
-  hours
-    .filter((h) => h.weekday === weekday)
-    .sort((a, b) => a.start.localeCompare(b.start))
-    .map((h) => `${h.start}-${h.end}`)
-    .join(", ");
-
-const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]; // lunes primero
-
-function ProfessionalForm({ professional }: { professional?: Config["professionals"][number] }) {
-  const hours = professional?.weeklyHours ?? [];
+function ProfessionalForm({ professional, index }: { professional?: Config["professionals"][number]; index: number }) {
   return (
-    <ActionForm action={saveProfessional} reset={!professional} className={`${card} grid gap-3 md:grid-cols-[1fr_auto]`}>
+    <ActionForm
+      action={saveProfessional}
+      reset={!professional}
+      saved={professional ? "Horario guardado." : "Profesional añadido."}
+      className={`${card} flex flex-col gap-4 ${professional ? "" : "border-dashed bg-stone-50/60 shadow-none"} ${professional && !professional.active ? "opacity-70" : ""}`}
+    >
       {professional && <input type="hidden" name="id" value={professional.id} />}
-      <label className={label}>
-        {professional ? "Profesional" : "Nuevo profesional"}
-        <input name="name" required maxLength={80} defaultValue={professional?.name} className={input} />
-      </label>
-      <label className="flex items-center gap-2 self-end pb-2 text-sm text-zinc-700">
-        <input name="active" type="checkbox" defaultChecked={professional?.active ?? true} /> Activo
-      </label>
-      <div className="grid gap-2 sm:grid-cols-2 md:col-span-2 lg:grid-cols-4">
-        {WEEK_ORDER.map((wd) => (
-          <label key={wd} className={label}>
-            {WEEKDAYS[wd]}
-            <input name={`h${wd}`} defaultValue={dayText(hours, wd)} placeholder="—" className={`${input} font-mono text-xs`} />
-          </label>
-        ))}
+      <div className="flex flex-wrap items-end gap-4">
+        {professional ? (
+          <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full text-sm font-semibold text-white ${proColor(index).dot}`}>
+            {initials(professional.name)}
+          </span>
+        ) : (
+          <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-stone-200 text-stone-500">
+            <Icon name="plus" />
+          </span>
+        )}
+        <label className={`${label} min-w-56 flex-1`}>
+          {professional ? "Nombre" : "Añadir un profesional"}
+          <input name="name" required maxLength={80} defaultValue={professional?.name} placeholder={professional ? undefined : "Ej.: Dra. Carmen Ruiz"} className={input} />
+        </label>
+        <label className="flex items-center gap-2 pb-2 text-sm text-stone-700">
+          <input name="active" type="checkbox" defaultChecked={professional?.active ?? true} className="accent-teal-700" /> Activo
+        </label>
       </div>
-      <div>
-        <button type="submit" className={btn}>
-          {professional ? "Guardar" : "Añadir"}
+      <HoursEditor hours={professional?.weeklyHours ?? []} />
+      <div className="flex justify-end">
+        <button type="submit" className={professional ? btnSecondary : btn}>
+          {professional ? "Guardar horario" : "Añadir profesional"}
         </button>
       </div>
     </ActionForm>

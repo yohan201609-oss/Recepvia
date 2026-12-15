@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Datos de un paciente · Recepvia" };
 export default function PatientSearchPage({ searchParams }: PageProps<"/configuracion/pacientes">) {
   return (
     <div className="flex flex-col gap-4">
-      <Link href="/configuracion" className="text-sm text-zinc-500 hover:text-zinc-800">
+      <Link href="/configuracion" className="text-sm text-stone-500 hover:text-stone-800">
         ← Configuración
       </Link>
       <div>

@@ -43,3 +43,22 @@ export const STATUS_LABEL = {
 export const SOURCE_LABEL = { WHATSAPP_AGENT: "WhatsApp", STAFF: "Recepción", WAITLIST: "Lista de espera" } as const;
 
 export const WEEKDAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+
+/** Minutos desde medianoche, en la zona de la clínica: 9:30 a. m. → 570. */
+export function minutesOfDay(iso: string, tz: string): number {
+  const [h, m] = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "numeric", hourCycle: "h23" })
+    .format(new Date(iso))
+    .split(":")
+    .map(Number);
+  return h * 60 + m;
+}
+
+/** "lun" y "14" para la cabecera de la semana. */
+export const weekdayShort = (date: string) => fmt("UTC", { weekday: "short" }).format(new Date(`${date}T12:00:00Z`)).replace(".", "");
+export const dayNumber = (date: string) => Number(date.slice(8));
+
+/** "9:00" sin a. m./p. m., para espacios estrechos donde el contexto ya dice la franja. */
+export const shortTime = (iso: string, tz: string) => time(iso, tz).replace(/\s*[ap]\.\s*m\./, "");
+
+/** "+18095550304" → "(809) 555-0304". Otros países, tal cual. */
+export const phone = (e164: string) => e164.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3");
