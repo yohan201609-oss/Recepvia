@@ -15,28 +15,37 @@ export class ApiError extends Error {
   }
 }
 
+export const UNREACHABLE = "No hay conexión con el servidor. Inténtalo de nuevo en un momento; si sigue fallando, avisa a soporte.";
+
+/** fetch a la API. Si no responde (caída, reiniciando, sin red) es un ApiError con un mensaje para recepción, no un TypeError. */
+async function call(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_URL}${path}`, { ...init, cache: "no-store" });
+  } catch {
+    throw new ApiError(503, UNREACHABLE);
+  }
+}
+
 /** Llama a la API con la sesión del usuario. Sin sesión válida → /login. */
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) redirect("/login");
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await call(path, {
     method: init.method ?? "GET",
     headers: { authorization: `Bearer ${token}`, ...(init.body === undefined ? {} : { "content-type": "application/json" }) },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    cache: "no-store",
   });
   if (res.status === 401) redirect("/login");
   if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
-/** Login y logout no llevan sesión previa. */
+/** Login y logout no llevan sesión previa. Si la API no responde lanza ApiError (UNREACHABLE). */
 export async function apiPublic(path: string, body?: unknown, token?: string): Promise<Response> {
-  return fetch(`${API_URL}${path}`, {
+  return call(path, {
     method: "POST",
     headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
   });
 }
 
