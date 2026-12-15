@@ -6,6 +6,15 @@
 #   4. Alta de cada clínica piloto:
 #      docker compose -f docker-compose.prod.yml exec -e WA_ACCESS_TOKEN=... api tsx prisma/create-clinic.ts "<nombre>" <phone_number_id> <email>
 #   5. En Meta, URL del webhook: https://PANEL_DOMAIN/webhooks/whatsapp con WA_VERIFY_TOKEN.
+#   6. Copias de la base: el servicio backup deja cada día ./backups/recepvia-AAAA-MM-DD.dump (se guardan 14).
+#      Ver que funcionan:  docker compose -f docker-compose.prod.yml logs backup   y   ls -lh backups/
+#      Copia a mano:       docker compose -f docker-compose.prod.yml exec backup sh -c 'pg_dump -Fc -f /backups/manual.dump'
+#      Restaurar una (borra lo que hay ahora en la base y deja lo de la copia):
+#        docker compose -f docker-compose.prod.yml stop api web
+#        docker compose -f docker-compose.prod.yml exec -T postgres pg_restore -U recepvia -d recepvia --clean --if-exists --no-owner < backups/recepvia-AAAA-MM-DD.dump
+#        docker compose -f docker-compose.prod.yml start api web
+#      Las copias viven en el mismo VPS: activa además los Backups del Droplet en DigitalOcean (o copia ./backups a otro
+#      sitio) por si se pierde el servidor entero. Llevan datos de pacientes: no las compartas ni las subas a cualquier sitio.
 name: recepvia-prod
 
 services:
@@ -22,6 +31,33 @@ services:
       test: ["CMD-SHELL", "pg_isready -U recepvia"]
       interval: 5s
       retries: 10
+
+  # Copia diaria a las 3:00 a. m. de RD (07:00 UTC) en ./backups del VPS; borra las de más de KEEP_DAYS días.
+  # Se escribe primero en .tmp: una copia a medias nunca queda con el nombre de una buena.
+  # ponytail: un fallo solo queda en `logs backup`; avisar a Sentry si algún día una copia falla sin que nadie lo vea.
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: recepvia
+      PGPASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD}
+      PGDATABASE: recepvia
+      KEEP_DAYS: 14
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        umask 077
+        while true; do
+          sleep $$(( (7 * 3600 - $$(date +%s) % 86400 + 86400) % 86400 + 1 ))
+          f=/backups/recepvia-$$(date -u +%Y-%m-%d).dump
+          if pg_dump -Fc -f "$$f.tmp"; then mv "$$f.tmp" "$$f" && echo "Copia lista: $$f"; else echo "ERROR: la copia de la base falló" >&2; fi
+          find /backups -name 'recepvia-*.dump*' -mtime +$$KEEP_DAYS -delete
+        done
 
   redis:
     image: redis:7-alpine

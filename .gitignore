@@ -7,3 +7,4 @@ dist/
 coverage/
 apps/api/src/generated/
 *.tsbuildinfo
+backups/
