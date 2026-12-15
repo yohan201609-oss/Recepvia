@@ -76,7 +76,11 @@ export class ConversationsService {
     const action = msg.payload ? decodeAction(msg.payload) : null;
     if (action) return this.onAction(ctx, action, now); // los botones funcionan aunque un humano lleve la conversación
 
-    if (conversation.mode === 'HUMAN') return; // el equipo lo ve en el panel (fase 5)
+    if (conversation.mode === 'HUMAN') {
+      // El equipo lo ve en el panel como pendiente; si ya lo estaba, se conserva desde cuándo espera.
+      await this.prisma.conversation.updateMany({ where: { id: conversation.id, attentionSince: null }, data: { attentionSince: receivedAt } });
+      return;
+    }
     if (msg.kind === 'unsupported') return this.reply(ctx, 'Por ahora solo puedo leer mensajes de texto. ¿En qué te ayudo?');
 
     // Texto libre (o un botón que no es nuestro, con su título) → agente de IA.

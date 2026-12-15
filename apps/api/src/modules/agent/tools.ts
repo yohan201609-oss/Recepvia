@@ -148,7 +148,7 @@ export class AgentTools {
       }
       case 'handoff_to_human': {
         // Solo cambia el modo. El motivo no se guarda: podría arrastrar datos de salud.
-        await this.prisma.conversation.updateMany({ where: { id: conversationId, clinicId }, data: { mode: 'HUMAN' } });
+        await this.prisma.conversation.updateMany({ where: { id: conversationId, clinicId }, data: { mode: 'HUMAN', attentionSince: now } });
         effects.handedOff = true;
         return { ok: true, note: 'Una persona del equipo continuará la conversación.' };
       }

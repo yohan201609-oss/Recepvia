@@ -1,10 +1,31 @@
+import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { logout } from "@/app/actions";
 import { Nav, NavLinks } from "@/components/nav";
 import { api, type Me } from "@/lib/api";
 
+/**
+ * El encabezado no debe tumbar el panel si la API falla un momento: el error.tsx del panel no cubre su propio
+ * layout, así que un fallo aquí dejaría la página en blanco. La redirección a /login (sesión vencida) sí sigue.
+ */
+async function orNull<T>(p: Promise<T>): Promise<T | null> {
+  try {
+    return await p;
+  } catch (e) {
+    unstable_rethrow(e);
+    return null;
+  }
+}
+
+/** El menú con cuántas conversaciones esperan a alguien del equipo. */
+async function PanelNav() {
+  const pending = await orNull(api<{ conversations: number }>("/dashboard/pending"));
+  return <Nav pending={pending?.conversations ?? 0} />;
+}
+
 async function ClinicName() {
-  const me = await api<Me>("/auth/me");
+  const me = await orNull(api<Me>("/auth/me"));
+  if (!me) return null;
   return (
     <span className="truncate text-sm text-zinc-600" title={me.email}>
       {me.clinicName}
@@ -19,7 +40,7 @@ export default function PanelLayout({ children }: LayoutProps<"/">) {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <span className="font-semibold tracking-tight text-teal-800">Recepvia</span>
           <Suspense fallback={<NavLinks path="" />}>
-            <Nav />
+            <PanelNav />
           </Suspense>
           <div className="ml-auto flex items-center gap-3">
             <Suspense fallback={null}>

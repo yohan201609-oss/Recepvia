@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { api, ApiError, apiPublic, SESSION_COOKIE, type WeeklyHours } from "@/lib/api";
 
-export type FormState = { error?: string; ok?: boolean } | null;
+export type FormState = { error?: string; ok?: boolean; notice?: string } | null;
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 
@@ -54,8 +54,18 @@ export async function setOutcome(_: FormState, fd: FormData) {
   return run(() => api(`/dashboard/appointments/${encodeURIComponent(str(fd, "id"))}/outcome`, { method: "POST", body: { status: str(fd, "status") } }));
 }
 
-export async function cancelAppointment(_: FormState, fd: FormData) {
-  return run(() => api(`/dashboard/appointments/${encodeURIComponent(str(fd, "id"))}/cancel`, { method: "POST" }));
+export async function cancelAppointment(_: FormState, fd: FormData): Promise<FormState> {
+  let notified = false;
+  const res = await run(async () => {
+    ({ patientNotified: notified } = await api<{ patientNotified: boolean }>(`/dashboard/appointments/${encodeURIComponent(str(fd, "id"))}/cancel`, { method: "POST" }));
+  });
+  if (!res?.ok) return res;
+  return {
+    ok: true,
+    notice: notified
+      ? "Cita cancelada. Se le avisó al paciente por WhatsApp."
+      : "Cita cancelada. No se le pudo avisar por WhatsApp (no ha escrito en las últimas 24 h o pidió BAJA): llámale.",
+  };
 }
 
 export async function createAppointment(_: FormState, fd: FormData) {
@@ -78,7 +88,13 @@ export async function createTimeOff(_: FormState, fd: FormData) {
   return run(() =>
     api("/dashboard/time-off", {
       method: "POST",
-      body: { professionalId: str(fd, "professionalId") || null, from: str(fd, "from"), to: str(fd, "to"), reason: str(fd, "reason") || null },
+      body: {
+        professionalId: str(fd, "professionalId") || null,
+        from: str(fd, "from"),
+        to: str(fd, "to"),
+        reason: str(fd, "reason") || null,
+        force: fd.get("force") === "on",
+      },
     }),
   );
 }

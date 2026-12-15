@@ -39,13 +39,20 @@ export function AppointmentRow({ a, tz, now, showProfessional = false }: { a: Ap
             )}
           </ActionForm>
         )}
+      </div>
+      {/* Siempre montado: tras cancelar, la fila se vuelve a pintar y el aviso de si se informó al paciente no debe perderse. */}
+      <ActionForm
+        action={cancelAppointment}
+        className="contents"
+        confirm={`¿Cancelar la cita de ${a.patient.name ?? a.patient.phone}? Se le avisará por WhatsApp si es posible y el hueco se ofrecerá a la lista de espera.`}
+      >
         {active && (
-          <ActionForm action={cancelAppointment} confirm={`¿Cancelar la cita de ${a.patient.name ?? a.patient.phone}? Se ofrecerá el hueco a la lista de espera.`}>
+          <>
             <input type="hidden" name="id" value={a.id} />
             <button className={btnDanger}>Cancelar</button>
-          </ActionForm>
+          </>
         )}
-      </div>
+      </ActionForm>
     </li>
   );
 }

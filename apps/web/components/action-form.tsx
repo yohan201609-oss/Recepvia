@@ -45,6 +45,11 @@ export function ActionForm({
           {state.error}
         </p>
       )}
+      {state?.notice && (
+        <p role="status" className="col-span-full basis-full text-sm text-zinc-700">
+          {state.notice}
+        </p>
+      )}
     </form>
   );
 }

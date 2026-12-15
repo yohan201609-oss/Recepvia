@@ -28,7 +28,7 @@ export const schemas = {
     time: hhmm,
   }),
   outcome: z.object({ status: z.enum(['COMPLETED', 'NO_SHOW']) }),
-  timeOff: z.object({ professionalId: id.nullable().default(null), from: localDateTime, to: localDateTime, reason: optionalText(120) }),
+  timeOff: z.object({ professionalId: id.nullable().default(null), from: localDateTime, to: localDateTime, reason: optionalText(120), force: z.boolean().default(false) }),
   mode: z.object({ mode: z.enum(['AGENT', 'HUMAN']) }),
   reply: z.object({ text: z.string().trim().min(1).max(4096) }),
   findPatient: z.object({ phone: z.string().trim().min(7).max(25) }),
@@ -112,6 +112,11 @@ export class DashboardController {
   @Get('conversations')
   conversations(@Staff() s: StaffPrincipal) {
     return this.dashboard.conversations(s.clinicId);
+  }
+
+  @Get('pending')
+  async pending(@Staff() s: StaffPrincipal) {
+    return { conversations: await this.dashboard.pendingCount(s.clinicId) };
   }
 
   @Get('conversations/:id')

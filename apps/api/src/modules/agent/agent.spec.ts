@@ -284,6 +284,8 @@ describe('Agente (Postgres + Claude simulado)', () => {
       expect(lastText(P)).not.toMatch(/encía|sangrado/);
       const conv = await conversationOf(5);
       expect(conv.mode).toBe('HUMAN');
+      // Pendiente para el equipo aunque lo último sea la respuesta fija (OUT): antes el panel no la marcaba.
+      expect(conv.attentionSince).not.toBeNull();
       expect(await prisma.usageLog.count({ where: { conversationId: conv.id } })).toBe(0);
       expect(await prisma.proposal.count({ where: { conversationId: conv.id } })).toBe(0);
       expect((await prisma.patient.findUniqueOrThrow({ where: { id: patientOf(5) } })).name).toBeNull();
@@ -293,16 +295,17 @@ describe('Agente (Postgres + Claude simulado)', () => {
       await say(P, 'hola?');
       expect(sent.length).toBe(sentBefore);
       expect(claude.calls.length).toBe(calls);
-      await prisma.conversation.update({ where: { id: conv.id }, data: { mode: 'AGENT' } });
+      expect((await conversationOf(5)).attentionSince).toEqual(conv.attentionSince); // conserva desde cuándo espera
+      await prisma.conversation.update({ where: { id: conv.id }, data: { mode: 'AGENT', attentionSince: null } });
     });
 
     it('pedir una persona: el modelo usa handoff_to_human y la conversación pasa a modo HUMAN', async () => {
       const P = PHONES[5];
       claude.script(toolUse('handoff_to_human', { reason: 'patient_request' }), text('Te comunico con alguien del equipo.'));
       await say(P, 'Quiero hablar con una persona');
-      expect((await conversationOf(5)).mode).toBe('HUMAN');
+      expect(await conversationOf(5)).toMatchObject({ mode: 'HUMAN', attentionSince: expect.any(Date) as unknown });
       expect(lastText(P)).toBe('Te comunico con alguien del equipo.');
-      await prisma.conversation.update({ where: { id: (await conversationOf(5)).id }, data: { mode: 'AGENT' } });
+      await prisma.conversation.update({ where: { id: (await conversationOf(5)).id }, data: { mode: 'AGENT', attentionSince: null } });
     });
   });
 

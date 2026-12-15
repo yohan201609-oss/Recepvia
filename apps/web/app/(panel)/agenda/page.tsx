@@ -181,6 +181,9 @@ function NewTimeOff({ agenda, defaultDate }: { agenda: Agenda; defaultDate: stri
           Motivo
           <input name="reason" placeholder="Opcional: vacaciones, reunión…" className={input} />
         </label>
+        <label className="col-span-2 flex items-center gap-2 text-sm text-zinc-700">
+          <input name="force" type="checkbox" /> Bloquear aunque haya citas (no se cancelan solas)
+        </label>
         <div className="col-span-2">
           <button type="submit" className={btn}>
             Bloquear

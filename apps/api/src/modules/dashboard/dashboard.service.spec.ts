@@ -56,6 +56,17 @@ describe('panel: agenda', () => {
     expect(await errCode(newAppt('12', '10:00'))).toBe('INVALID');
   });
 
+  it('una reserva rechazada no crea ni renombra pacientes; otro nombre con el mismo teléfono avisa', async () => {
+    const name = async (phone: string) => (await prisma.patient.findUnique({ where: { clinicId_phone: { clinicId: f.clinicId, phone } } }))?.name;
+    expect(await errCode(newAppt('8095557000', '09:30', 'Nombre Equivocado'))).toBe('INVALID'); // es de Ana
+    expect(await errCode(newAppt('8095557000', '13:00', 'Ana Paciente'))).toBe('OUTSIDE_HOURS'); // almuerzo del fixture
+    expect(await name('+18095557000')).toBe('Ana Paciente');
+    expect(await errCode(newAppt('8095557009', '09:30', 'Nuevo'))).toBe('SLOT_TAKEN');
+    expect(await name('+18095557009')).toBeUndefined(); // no quedó creado
+    expect(await errCode(newAppt('809 555 7000', '10:00', '  ana  PACIENTE '))).toBe('OK'); // mismo nombre, otra forma
+    await prisma.appointment.deleteMany({ where: { clinicId: f.clinicId, startsAt: at(MONDAY, '10:00') } });
+  });
+
   it('la agenda devuelve solo el rango local pedido y los bloqueos', async () => {
     await dashboard.createTimeOff(f.clinicId, { professionalId: null, from: `${MONDAY}T15:00`, to: `${MONDAY}T16:00`, reason: 'Reunión' });
     const monday = await dashboard.agenda(f.clinicId, MONDAY, MONDAY);
@@ -77,6 +88,20 @@ describe('panel: agenda', () => {
     expect(await errCode(dashboard.createTimeOff(f.clinicId, { professionalId: other.professionalId, from: `${MONDAY}T10:00`, to: `${MONDAY}T11:00`, reason: null }))).toBe('NOT_FOUND');
   });
 
+  it('bloquear un tramo con citas avisa con la lista; con force se bloquea y las citas siguen', async () => {
+    const block = (professionalId: string | null, force = false) =>
+      dashboard.createTimeOff(f.clinicId, { professionalId, from: `${MONDAY}T08:30`, to: `${MONDAY}T09:30`, reason: null, force });
+    const err = await block(null).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SchedulingError);
+    expect((err as SchedulingError).code).toBe('SLOT_TAKEN');
+    expect((err as SchedulingError).message).toContain('Hay 1 cita en ese horario');
+    expect((err as SchedulingError).message).toContain('Ana Paciente');
+    expect(await errCode(block(f.professionalId))).toBe('SLOT_TAKEN');
+    const created = await block(f.professionalId, true);
+    expect((await dashboard.agenda(f.clinicId, MONDAY, MONDAY)).appointments.find((a) => +a.startsAt === +at(MONDAY, '09:00'))?.status).toBe('BOOKED');
+    await dashboard.deleteTimeOff(f.clinicId, created.id);
+  });
+
   it('completada / no vino solo en citas ya empezadas y de la propia clínica; cancelar libera el hueco', async () => {
     const appt = await newAppt('8095557003', '16:00');
     expect(await errCode(dashboard.setOutcome(f.clinicId, appt.id, 'COMPLETED', BEFORE))).toBe('INVALID');
@@ -86,7 +111,8 @@ describe('panel: agenda', () => {
 
     const later = await newAppt('8095557004', '17:00');
     expect(await errCode(dashboard.cancel(other.clinicId, later.id, BEFORE))).toBe('NOT_FOUND');
-    expect((await dashboard.cancel(f.clinicId, later.id, BEFORE)).status).toBe('CANCELLED');
+    // Sin conversación (paciente creado en el panel) no hay ventana de 24 h: recepción tiene que llamarle.
+    expect(await dashboard.cancel(f.clinicId, later.id, BEFORE)).toMatchObject({ status: 'CANCELLED', patientNotified: false });
     expect(await errCode(dashboard.setOutcome(f.clinicId, later.id, 'COMPLETED', AFTER))).toBe('NOT_FOUND');
     expect(await errCode(newAppt('8095557005', '17:00'))).toBe('OK');
   });
@@ -97,28 +123,56 @@ describe('panel: conversaciones', () => {
 
   beforeAll(async () => {
     const patient = await prisma.patient.findFirstOrThrow({ where: { clinicId: f.clinicId, phone: '+18095557000' } });
-    const conv = await prisma.conversation.create({ data: { clinicId: f.clinicId, patientId: patient.id, lastInboundAt: BEFORE, mode: 'HUMAN' } });
+    // Como queda tras un traspaso del agente: modo HUMAN, pendiente y con su respuesta (OUT) como último mensaje.
+    const conv = await prisma.conversation.create({ data: { clinicId: f.clinicId, patientId: patient.id, lastInboundAt: BEFORE, mode: 'HUMAN', attentionSince: BEFORE } });
     convId = conv.id;
     await prisma.message.create({ data: { conversationId: conv.id, direction: 'IN', type: 'text', body: 'Quiero hablar con alguien' } });
+    await prisma.message.create({ data: { conversationId: conv.id, direction: 'OUT', type: 'text', body: 'Te comunico con el equipo.' } });
   });
 
   it('marca la que espera a una persona y la pone primero', async () => {
     const list = await dashboard.conversations(f.clinicId);
-    expect(list[0]).toMatchObject({ id: convId, needsHuman: true, lastMessage: { direction: 'IN' } });
+    expect(list[0]).toMatchObject({ id: convId, needsHuman: true, lastMessage: { direction: 'OUT' } });
+    expect(await dashboard.pendingCount(f.clinicId)).toBe(1);
     expect(await dashboard.conversations(other.clinicId)).toEqual([]);
+    expect(await dashboard.pendingCount(other.clinicId)).toBe(0);
+  });
+
+  it('tomar el control no la da por atendida; devolverla al agente sí', async () => {
+    await dashboard.setMode(f.clinicId, convId, 'HUMAN');
+    expect(await dashboard.pendingCount(f.clinicId)).toBe(1);
+    await dashboard.setMode(f.clinicId, convId, 'AGENT');
+    expect(await dashboard.pendingCount(f.clinicId)).toBe(0);
+    await prisma.conversation.update({ where: { id: convId }, data: { mode: 'HUMAN', attentionSince: BEFORE } });
   });
 
   it('responder envía por WhatsApp dentro de la ventana y deja de "necesitar humano"', async () => {
-    await dashboard.setMode(f.clinicId, convId, 'AGENT');
+    await prisma.conversation.update({ where: { id: convId }, data: { mode: 'AGENT' } }); // sigue pendiente
     const now = new Date(+BEFORE + 60_000);
     await dashboard.reply(f.clinicId, convId, 'Hola, soy Marta de recepción.', now);
     expect(sent.at(-1)).toEqual({ type: 'text', text: 'Hola, soy Marta de recepción.' });
     const thread = await dashboard.conversation(f.clinicId, convId, now);
     expect(thread.mode).toBe('HUMAN'); // responder toma el control
     expect(thread.windowOpen).toBe(true);
-    expect(thread.messages.map((m) => m.direction)).toEqual(['IN', 'OUT']);
+    expect(thread.messages.map((m) => m.direction)).toEqual(['IN', 'OUT', 'OUT']);
     expect(thread.upcoming.length).toBeGreaterThan(0);
     expect((await dashboard.conversations(f.clinicId))[0].needsHuman).toBe(false);
+    expect(await dashboard.pendingCount(f.clinicId)).toBe(0);
+  });
+
+  it('cancelar desde el panel avisa al paciente si escribió hace menos de 24 h y no pidió BAJA', async () => {
+    const now = new Date(+BEFORE + 60_000);
+    const conv = await prisma.conversation.findUniqueOrThrow({ where: { id: convId } });
+    const appt = await dashboard.createAppointment(f.clinicId, { phone: '+18095557000', name: null, serviceId: f.serviceId, professionalId: f.professionalId, date: MONDAY, time: '14:00' }, now);
+    expect(await dashboard.cancel(f.clinicId, appt.id, now)).toMatchObject({ patientNotified: true });
+    expect(sent.at(-1)).toMatchObject({ type: 'text', text: expect.stringContaining('fue cancelada por la clínica') as unknown });
+
+    await prisma.patient.update({ where: { id: conv.patientId }, data: { optOutAt: now } });
+    const again = await dashboard.createAppointment(f.clinicId, { phone: '+18095557000', name: null, serviceId: f.serviceId, professionalId: f.professionalId, date: MONDAY, time: '14:00' }, now);
+    const count = sent.length;
+    expect(await dashboard.cancel(f.clinicId, again.id, now)).toMatchObject({ patientNotified: false });
+    expect(sent.length).toBe(count);
+    await prisma.patient.update({ where: { id: conv.patientId }, data: { optOutAt: null } });
   });
 
   it('fuera de la ventana de 24 h no envía; otra clínica no ve ni toca la conversación', async () => {

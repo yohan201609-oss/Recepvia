@@ -1,11 +1,12 @@
 // Casos de uso del panel de la clínica. clinicId llega siempre de la sesión (StaffGuard), nunca del cliente.
 // Las fechas entran como fecha/hora local de la clínica y se guardan en UTC.
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { normalizePhone } from '../../common/phone.js';
+import { formatLong, formatSlot } from '../../common/time.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma.service.js';
-import { MessengerService, WINDOW_MS } from '../conversations/messenger.service.js';
+import { MessengerService, OutsideWindowError, WINDOW_MS } from '../conversations/messenger.service.js';
 import { workingIntervals, type WeeklyHours } from '../scheduling/availability.js';
 import { SchedulingError, SchedulingService } from '../scheduling/scheduling.service.js';
 
@@ -18,6 +19,8 @@ export type ClinicInput = { name: string; address: string | null; mapsUrl: strin
 
 @Injectable()
 export class DashboardService {
+  private readonly log = new Logger(DashboardService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly scheduling: SchedulingService,
@@ -73,35 +76,89 @@ export class DashboardService {
     const tz = await this.timezone(clinicId);
     const phone = normalizePhone(input.phone);
     if (!phone) throw new SchedulingError('INVALID', 'Teléfono inválido');
-    const patient = await this.prisma.patient.upsert({
-      where: { clinicId_phone: { clinicId, phone } },
-      create: { clinicId, phone, name: input.name },
-      update: input.name ? { name: input.name } : {},
-    });
-    return this.scheduling.book(
-      clinicId,
-      { patientId: patient.id, serviceId: input.serviceId, professionalId: input.professionalId, startsAt: fromZonedTime(`${input.date}T${input.time}:00`, tz), source: 'STAFF' },
-      now,
-    );
+    const existing = await this.prisma.patient.findUnique({ where: { clinicId_phone: { clinicId, phone } } });
+    // Un número mal escrito no debe renombrar a otro paciente: se avisa en vez de sobrescribir su nombre.
+    if (existing?.name && input.name && !sameName(existing.name, input.name))
+      throw new SchedulingError('INVALID', `Ese teléfono es de ${existing.name}. Revisa el número, o deja el nombre vacío para agendarle a esa persona.`);
+
+    const slot = { serviceId: input.serviceId, professionalId: input.professionalId, startsAt: fromZonedTime(`${input.date}T${input.time}:00`, tz) };
+    // Antes de crear o tocar al paciente: una reserva rechazada no deja pacientes nuevos ni cambia datos.
+    await this.scheduling.checkAvailable(clinicId, slot, now);
+    const patient = existing ?? (await this.prisma.patient.upsert({ where: { clinicId_phone: { clinicId, phone } }, create: { clinicId, phone, name: input.name }, update: {} }));
+    const appointment = await this.scheduling.book(clinicId, { ...slot, patientId: patient.id, source: 'STAFF' }, now);
+    if (existing && !existing.name && input.name) await this.prisma.patient.update({ where: { id: existing.id }, data: { name: input.name } });
+    return appointment;
   }
 
   setOutcome(clinicId: string, appointmentId: string, status: 'COMPLETED' | 'NO_SHOW', now = new Date()) {
     return this.scheduling.setOutcome(clinicId, { appointmentId, status }, now);
   }
 
-  /** Cancela desde el panel: dispara la oferta del hueco a la lista de espera igual que si cancelara el paciente. */
-  cancel(clinicId: string, appointmentId: string, now = new Date()) {
-    return this.scheduling.cancel(clinicId, { appointmentId }, now);
+  /**
+   * Cancela desde el panel: dispara la oferta del hueco a la lista de espera igual que si cancelara el paciente,
+   * y le avisa por WhatsApp si se puede. `patientNotified: false` → recepción tiene que llamarle.
+   */
+  async cancel(clinicId: string, appointmentId: string, now = new Date()) {
+    const appointment = await this.scheduling.cancel(clinicId, { appointmentId }, now);
+    return { ...appointment, patientNotified: await this.notifyCancelled(appointment, now) };
   }
 
-  /** Bloqueo de horario (vacaciones, almuerzo, reunión). professionalId null = toda la clínica. */
-  async createTimeOff(clinicId: string, input: { professionalId: string | null; from: string; to: string; reason: string | null }) {
+  /** Aviso de cancelación en texto libre: solo dentro de la ventana de 24 h y sin BAJA (no hay plantilla para esto). */
+  private async notifyCancelled(appt: { clinicId: string; patientId: string; serviceId: string; startsAt: Date }, now: Date): Promise<boolean> {
+    if (appt.startsAt <= now) return false;
+    const conv = await this.prisma.conversation.findFirst({
+      where: { clinicId: appt.clinicId, patientId: appt.patientId },
+      include: { clinic: true, patient: true },
+    });
+    if (!conv || conv.patient.optOutAt) return false;
+    const { clinic, patient, ...conversation } = conv;
+    const service = await this.prisma.service.findFirst({ where: { id: appt.serviceId, clinicId: appt.clinicId }, select: { name: true } });
+    const text =
+      `Hola${patient.name ? ` ${patient.name}` : ''}, tu cita${service ? ` de ${service.name}` : ''} del ${formatLong(appt.startsAt, clinic.timezone)} ` +
+      'fue cancelada por la clínica. Si quieres agendar otra, escríbenos por aquí.';
+    try {
+      await this.messenger.send({ clinic, patient, conversation }, { type: 'text', text }, now);
+      return true;
+    } catch (e) {
+      // La cita ya está cancelada: un envío fallido no la deshace, solo hace que recepción llame.
+      if (!(e instanceof OutsideWindowError)) this.log.error(`No se pudo avisar la cancelación de ${appt.patientId}: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  }
+
+  /**
+   * Bloqueo de horario (vacaciones, almuerzo, reunión). professionalId null = toda la clínica.
+   * Si hay citas activas en el tramo se rechaza con la lista, salvo `force`: las citas no se cancelan solas.
+   */
+  async createTimeOff(clinicId: string, input: { professionalId: string | null; from: string; to: string; reason: string | null; force?: boolean }) {
     const tz = await this.timezone(clinicId);
     const startsAt = fromZonedTime(input.from, tz);
     const endsAt = fromZonedTime(input.to, tz);
     if (endsAt <= startsAt) throw new SchedulingError('INVALID', 'El bloqueo debe terminar después de empezar');
     if (input.professionalId && !(await this.prisma.professional.count({ where: { id: input.professionalId, clinicId } })))
       throw new SchedulingError('NOT_FOUND', 'Profesional no encontrado');
+    if (!input.force) {
+      const clashes = await this.prisma.appointment.findMany({
+        where: {
+          clinicId,
+          professionalId: input.professionalId ?? undefined,
+          status: { in: ['BOOKED', 'CONFIRMED'] },
+          startsAt: { lt: endsAt },
+          endsAt: { gt: startsAt },
+        },
+        select: { startsAt: true, patient: { select: { name: true, phone: true } } },
+        orderBy: { startsAt: 'asc' },
+      });
+      if (clashes.length) {
+        const list = clashes.slice(0, 5).map((a) => `${formatSlot(a.startsAt, tz)} (${a.patient.name ?? a.patient.phone})`);
+        const more = clashes.length > 5 ? ` y ${clashes.length - 5} más` : '';
+        throw new SchedulingError(
+          'SLOT_TAKEN',
+          `${clashes.length === 1 ? 'Hay 1 cita' : `Hay ${clashes.length} citas`} en ese horario: ${list.join('; ')}${more}. ` +
+            `${clashes.length === 1 ? 'Muévela o cancélala' : 'Muévelas o cancélalas'} primero, o marca "Bloquear aunque haya citas" (no se cancelan solas).`,
+        );
+      }
+    }
     return this.prisma.timeOff.create({ data: { clinicId, professionalId: input.professionalId, startsAt, endsAt, reason: input.reason } });
   }
 
@@ -112,12 +169,12 @@ export class DashboardService {
 
   // --- Conversaciones ---
 
-  /** Conversaciones recientes; primero las que esperan a una persona (modo HUMAN con el último mensaje del paciente). */
+  /** Conversaciones recientes; primero las que esperan a una persona, de la que más lleva esperando a la que menos. */
   async conversations(clinicId: string) {
     const rows = await this.prisma.conversation.findMany({
       where: { clinicId },
       select: {
-        id: true, mode: true, lastInboundAt: true,
+        id: true, mode: true, lastInboundAt: true, attentionSince: true,
         patient: { select: { name: true, phone: true } },
         messages: { select: { direction: true, body: true, createdAt: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 },
       },
@@ -127,17 +184,22 @@ export class DashboardService {
     return rows
       .map(({ messages: [last], ...c }) => ({
         ...c,
-        needsHuman: c.mode === 'HUMAN' && last?.direction === 'IN',
+        needsHuman: c.attentionSince !== null,
         lastMessage: last ? { direction: last.direction, preview: last.body.slice(0, 80), at: last.createdAt } : null,
       }))
-      .sort((a, b) => Number(b.needsHuman) - Number(a.needsHuman));
+      .sort((a, b) => Number(b.needsHuman) - Number(a.needsHuman) || (a.needsHuman ? +a.attentionSince! - +b.attentionSince! : 0));
+  }
+
+  /** Cuántas conversaciones esperan a una persona, para el aviso del menú. */
+  pendingCount(clinicId: string) {
+    return this.prisma.conversation.count({ where: { clinicId, attentionSince: { not: null } } });
   }
 
   async conversation(clinicId: string, id: string, now = new Date()) {
     const c = await this.prisma.conversation.findFirst({
       where: { id, clinicId },
       select: {
-        id: true, mode: true, lastInboundAt: true, patientId: true,
+        id: true, mode: true, lastInboundAt: true, attentionSince: true, patientId: true,
         patient: { select: { name: true, phone: true, optOutAt: true } },
         messages: { select: { id: true, direction: true, type: true, body: true, createdAt: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: THREAD_LIMIT },
       },
@@ -154,7 +216,9 @@ export class DashboardService {
 
   /** HUMAN: el agente deja de responder y el equipo lleva la conversación. AGENT: se le devuelve. */
   async setMode(clinicId: string, id: string, mode: 'AGENT' | 'HUMAN') {
-    const { count } = await this.prisma.conversation.updateMany({ where: { id, clinicId }, data: { mode } });
+    // Devolverla al agente la da por atendida; tomar el control no: el paciente sigue esperando una respuesta.
+    const data = mode === 'AGENT' ? { mode, attentionSince: null } : { mode };
+    const { count } = await this.prisma.conversation.updateMany({ where: { id, clinicId }, data });
     if (!count) throw new NotFoundException('Conversación no encontrada');
   }
 
@@ -164,7 +228,7 @@ export class DashboardService {
     if (!conversation) throw new NotFoundException('Conversación no encontrada');
     const { clinic, patient, ...conv } = conversation;
     await this.messenger.send({ clinic, patient, conversation: conv }, { type: 'text', text }, now);
-    if (conv.mode !== 'HUMAN') await this.setMode(clinicId, id, 'HUMAN');
+    await this.prisma.conversation.updateMany({ where: { id, clinicId }, data: { mode: 'HUMAN', attentionSince: null } });
   }
 
   // --- Configuración ---
@@ -270,6 +334,8 @@ const addDays = (date: string, n: number) => {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
+/** Mismo nombre salvo mayúsculas, tildes y espacios. */
+const sameName = (a: string, b: string) => a.trim().replace(/\s+/g, ' ').localeCompare(b.trim().replace(/\s+/g, ' '), 'es', { sensitivity: 'base' }) === 0;
 const dayDiff = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
 const rate = (n: number, d: number) => (d ? Math.round((n / d) * 1000) / 10 : null); // porcentaje con un decimal
 
