@@ -1,3 +1,4 @@
+import { Logo } from "@/components/logo";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { logout } from "@/app/actions";
@@ -41,17 +42,6 @@ async function ClinicName() {
   );
 }
 
-function Logo() {
-  return (
-    <span className="flex items-center gap-2 text-lg font-semibold tracking-tight text-white">
-      <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-amber-200 to-amber-300 text-sm font-bold text-teal-950 shadow-sm">
-        R
-      </span>
-      Recepvia
-    </span>
-  );
-}
-
 function LogoutButton() {
   return (
     <form action={logout}>
@@ -72,7 +62,7 @@ export default function PanelLayout({ children }: LayoutProps<"/">) {
     <div className="flex flex-1 flex-col lg:flex-row">
       <header className="sticky top-0 z-20 bg-gradient-to-b from-teal-900 to-teal-950 text-white shadow-lg lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-64 lg:flex-col">
         <div className="flex items-center justify-between gap-3 px-4 pt-3 lg:px-5 lg:pt-5 lg:pb-6">
-          <Logo />
+          <Logo inverse />
           <div className="lg:hidden">
             <LogoutButton />
           </div>

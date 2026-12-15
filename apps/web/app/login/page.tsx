@@ -1,3 +1,4 @@
+import { Logo } from "@/components/logo";
 import type { Metadata } from "next";
 import { login } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
@@ -18,9 +19,8 @@ export default function LoginPage() {
       <section className="relative hidden flex-col justify-between overflow-hidden bg-teal-800 p-12 text-white lg:flex">
         <div aria-hidden="true" className="absolute -top-32 -right-32 size-96 rounded-full bg-teal-700/60" />
         <div aria-hidden="true" className="absolute -bottom-40 -left-24 size-[28rem] rounded-full bg-teal-900/50" />
-        <span className="relative flex items-center gap-2 text-lg font-semibold">
-          <span className="grid size-8 place-items-center rounded-lg bg-white text-base font-bold text-teal-800">R</span>
-          Recepvia
+        <span className="relative">
+          <Logo inverse />
         </span>
         <div className="relative max-w-md">
           <p className="text-3xl leading-tight font-semibold tracking-tight">Recepción inteligente para clínicas.</p>
@@ -40,9 +40,8 @@ export default function LoginPage() {
 
       <section className="flex items-center justify-center p-6">
         <div className="w-full max-w-sm">
-          <span className="mb-8 flex items-center gap-2 text-lg font-semibold text-stone-950 lg:hidden">
-            <span className="grid size-8 place-items-center rounded-lg bg-teal-700 text-base font-bold text-white">R</span>
-            Recepvia
+          <span className="mb-8 block lg:hidden">
+            <Logo />
           </span>
           <h1 className="text-2xl font-semibold tracking-tight text-stone-950">Entrar al panel</h1>
           <p className="mt-1 text-sm text-stone-500">Usa el email y la contraseña de tu clínica.</p>
