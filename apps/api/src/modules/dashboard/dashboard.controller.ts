@@ -1,12 +1,13 @@
 // REST del panel. Todo pasa por StaffGuard: clinicId sale de la sesión. Entradas validadas con zod.
 import {
-  ArgumentsHost, Body, Catch, Controller, Delete, ExceptionFilter, Get, HttpCode, HttpStatus, Param, Post, Put, Query, UseFilters, UseGuards,
+  ArgumentsHost, BadRequestException, Body, Catch, ConflictException, Controller, Delete, ExceptionFilter, Get, HttpCode, HttpStatus, NotFoundException, Param, Post, Put,
+  Query, UseFilters, UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { OutsideWindowError } from '../conversations/messenger.service.js';
 import { SchedulingError } from '../scheduling/scheduling.service.js';
-import type { StaffPrincipal } from '../auth/auth.service.js';
+import { AuthService, type StaffPrincipal } from '../auth/auth.service.js';
 import { AdminGuard, Staff, StaffGuard } from '../auth/staff.guard.js';
 import { PatientsService } from '../patients/patients.service.js';
 import { DashboardService } from './dashboard.service.js';
@@ -32,6 +33,7 @@ export const schemas = {
   mode: z.object({ mode: z.enum(['AGENT', 'HUMAN']) }),
   reply: z.object({ text: z.string().trim().min(1).max(4096) }),
   findPatient: z.object({ phone: z.string().trim().min(7).max(25) }),
+  member: z.object({ email: z.email('Email no válido').max(200), role: z.enum(['ADMIN', 'STAFF']) }),
   clinic: z.object({
     name: z.string().trim().min(1).max(120),
     address: optionalText(200),
@@ -76,6 +78,7 @@ export class DashboardController {
   constructor(
     private readonly dashboard: DashboardService,
     private readonly patients: PatientsService,
+    private readonly auth: AuthService,
   ) {}
 
   @Get('agenda')
@@ -186,6 +189,40 @@ export class DashboardController {
   @UseGuards(AdminGuard)
   erasePatient(@Staff() s: StaffPrincipal, @Param('id', { schema: id }) patientId: string) {
     return this.patients.erase(s.clinicId, patientId, s.userId);
+  }
+
+  // --- Equipo (solo administradores) ---
+
+  @Get('staff')
+  @UseGuards(AdminGuard)
+  team(@Staff() s: StaffPrincipal) {
+    return this.auth.team(s.clinicId);
+  }
+
+  @Post('staff')
+  @UseGuards(AdminGuard)
+  async addMember(@Staff() s: StaffPrincipal, @Body({ schema: schemas.member }) b: z.infer<typeof schemas.member>) {
+    const r = await this.auth.addMember(s, b.email, b.role);
+    if (r === 'exists') throw new ConflictException('Ya existe un usuario con ese email');
+    return r;
+  }
+
+  @Post('staff/:id/password')
+  @UseGuards(AdminGuard)
+  async resetMember(@Staff() s: StaffPrincipal, @Param('id', { schema: id }) userId: string) {
+    const r = await this.auth.resetMember(s, userId);
+    if (r === 'self') throw new BadRequestException('Tu propia contraseña se cambia en Mi cuenta');
+    if (!r) throw new NotFoundException('Ese usuario no es de tu clínica');
+    return r;
+  }
+
+  @Delete('staff/:id')
+  @HttpCode(204)
+  @UseGuards(AdminGuard)
+  async removeMember(@Staff() s: StaffPrincipal, @Param('id', { schema: id }) userId: string) {
+    const r = await this.auth.removeMember(s, userId);
+    if (r === 'self') throw new BadRequestException('No puedes quitarte a ti mismo');
+    if (!r) throw new NotFoundException('Ese usuario no es de tu clínica');
   }
 
   @Get('results')

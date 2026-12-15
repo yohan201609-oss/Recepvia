@@ -61,6 +61,7 @@ async function errorMessage(res: Response): Promise<string> {
 
 /** now (ISO) y today (YYYY-MM-DD en la zona de la clínica) vienen del reloj de la API. */
 export type Me = { userId: string; clinicId: string; email: string; role: string; clinicName: string; timezone: string; now: string; today: string };
+export type TeamMember = { id: string; email: string; role: "ADMIN" | "STAFF" };
 export type Status = "BOOKED" | "CONFIRMED" | "CANCELLED" | "NO_SHOW" | "COMPLETED";
 
 export type Agenda = {

@@ -65,7 +65,7 @@ export function ActionForm({
         </p>
       )}
       {state?.notice && (
-        <p role="status" className="col-span-full basis-full rounded-lg bg-stone-100 px-3 py-2 text-sm text-stone-800">
+        <p role="status" className="col-span-full basis-full rounded-lg bg-stone-100 px-3 py-2 text-sm whitespace-pre-line text-stone-800">
           {state.notice}
         </p>
       )}

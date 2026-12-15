@@ -1,20 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { saveProfessional, saveService, updateClinic } from "@/app/actions";
+import { addMember, removeMember, resetMember, saveProfessional, saveService, updateClinic } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { FaqEditor } from "@/components/faq-editor";
 import { HoursEditor } from "@/components/hours-editor";
 import { Icon, type IconName } from "@/components/icons";
 import { Loading } from "@/components/loading";
 import { Drawer, EmptyState, PageHeader } from "@/components/page";
-import { badge, btn, btnSecondary, card, h2, hint, initials, input, label, muted, panel, proColor, toggle } from "@/components/ui";
-import { api, type Config, type Me } from "@/lib/api";
+import { badge, btn, btnDanger, btnGhost, btnSecondary, card, h2, hint, initials, input, label, muted, panel, proColor, toggle } from "@/components/ui";
+import { api, type Config, type Me, type TeamMember } from "@/lib/api";
 import { hoursSummary } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Configuración · Recepvia" };
 
-type Tab = "clinica" | "servicios" | "profesionales" | "privacidad";
+type Tab = "clinica" | "servicios" | "profesionales" | "equipo" | "privacidad";
 const DURATIONS = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240];
 const duration = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
 
@@ -51,7 +51,12 @@ async function Settings({ searchParams }: Pick<PageProps<"/configuracion">, "sea
     { id: "clinica", label: "Clínica y preguntas", icon: "today" },
     { id: "servicios", label: "Servicios", icon: "check", count: cfg.services.length },
     { id: "profesionales", label: "Profesionales y horarios", icon: "user", count: cfg.professionals.length },
-    ...(me.role === "ADMIN" ? [{ id: "privacidad" as const, label: "Datos de pacientes", icon: "shield" as const }] : []),
+    ...(me.role === "ADMIN"
+      ? [
+          { id: "equipo" as const, label: "Equipo", icon: "lock" as const },
+          { id: "privacidad" as const, label: "Datos de pacientes", icon: "shield" as const },
+        ]
+      : []),
   ];
   const tab = tabs.find((t) => t.id === seccion)?.id ?? "clinica";
 
@@ -85,6 +90,7 @@ async function Settings({ searchParams }: Pick<PageProps<"/configuracion">, "sea
       {tab === "clinica" && <ClinicForm clinic={cfg.clinic} />}
       {tab === "servicios" && <Services cfg={cfg} />}
       {tab === "profesionales" && <Professionals cfg={cfg} />}
+      {tab === "equipo" && <Team me={me} />}
       {tab === "privacidad" && (
         <section className={`${card} flex flex-wrap items-center justify-between gap-4`} aria-labelledby="privacidad">
           <div className="flex items-start gap-3">
@@ -103,6 +109,82 @@ async function Settings({ searchParams }: Pick<PageProps<"/configuracion">, "sea
           </Link>
         </section>
       )}
+    </div>
+  );
+}
+
+/** Quién entra al panel. Las contraseñas se generan aquí y se muestran una sola vez. */
+async function Team({ me }: { me: Me }) {
+  const team = await api<TeamMember[]>("/dashboard/staff");
+  return (
+    <div className="flex flex-col gap-6">
+      <section className={panel} aria-labelledby="equipo">
+        <div className="border-b border-stone-100 px-5 py-4">
+          <h2 id="equipo" className={h2}>
+            Quién entra al panel
+          </h2>
+          <p className={muted}>Recepción ve la agenda y las conversaciones. Un administrador además gestiona el equipo y los datos de pacientes.</p>
+        </div>
+        <ul className="divide-y divide-stone-100">
+          {team.map((u) => (
+            // El aviso con la contraseña (o el error) ocupa una línea entera debajo: el formulario es display:contents.
+            <li key={u.id} className="flex flex-wrap items-center gap-3 px-5 py-3 [&_[role=alert]]:order-2 [&_[role=status]]:order-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-stone-900">
+                  {u.email} {u.id === me.userId && <span className="font-normal text-stone-500">(tú)</span>}
+                </p>
+                <span className={`${badge} ${u.role === "ADMIN" ? "bg-teal-50 text-teal-800 ring-teal-200" : "bg-stone-50 text-stone-700 ring-stone-200"}`}>
+                  {u.role === "ADMIN" ? "Administrador" : "Recepción"}
+                </span>
+              </div>
+              {u.id === me.userId ? (
+                <Link href="/cuenta" className={btnGhost}>
+                  Cambiar mi contraseña
+                </Link>
+              ) : (
+                <>
+                  <ActionForm action={resetMember} confirm={`¿Crear una contraseña nueva para ${u.email}? Su contraseña actual dejará de servir.`} className="contents">
+                    <input type="hidden" name="id" value={u.id} />
+                    <input type="hidden" name="email" value={u.email} />
+                    <button type="submit" className={btnGhost}>
+                      Contraseña nueva
+                    </button>
+                  </ActionForm>
+                  <ActionForm action={removeMember} confirm={`¿Quitar a ${u.email} del panel? No podrá volver a entrar.`} className="order-1">
+                    <input type="hidden" name="id" value={u.id} />
+                    <button type="submit" className={btnDanger}>
+                      Quitar
+                    </button>
+                  </ActionForm>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={card} aria-labelledby="nuevo">
+        <h2 id="nuevo" className={h2}>
+          Añadir a alguien
+        </h2>
+        <p className={muted}>Se crea con una contraseña que verás una sola vez. Dásela en persona.</p>
+        <ActionForm action={addMember} reset className="mt-4 flex flex-wrap items-end gap-3">
+          <label className={`${label} min-w-64 flex-1`}>
+            Email
+            <input name="email" type="email" required maxLength={200} autoComplete="off" placeholder="recepcion@clinica.com" className={input} />
+          </label>
+          <label className={label}>
+            Rol
+            <select name="role" defaultValue="STAFF" className={input}>
+              <option value="STAFF">Recepción</option>
+              <option value="ADMIN">Administrador</option>
+            </select>
+          </label>
+          <button type="submit" className={btn}>
+            Añadir
+          </button>
+        </ActionForm>
+      </section>
     </div>
   );
 }

@@ -3,9 +3,11 @@ import { type INestApplication, StandardSchemaValidationPipe } from '@nestjs/com
 import { Test } from '@nestjs/testing';
 import { PrismaModule, PrismaService } from '../../prisma.service.js';
 import { createTestClinic, deleteTestClinic } from '../../testing/fixtures.js';
+import { DashboardController } from '../dashboard/dashboard.controller.js';
 import { AuthModule } from './auth.module.js';
 import { AuthService, LOCK_MS, MAX_FAILURES, type StaffPrincipal } from './auth.service.js';
 import { hashPassword, verifyPassword } from './password.js';
+import { AdminGuard } from './staff.guard.js';
 
 const PASSWORD = 'clave-de-prueba-123';
 let app: INestApplication;
@@ -118,6 +120,50 @@ describe('auth del panel', () => {
     const t0 = new Date(Date.now() - 2 * LOCK_MS); // reloj del pasado: no deja la cuenta bloqueada
     for (let i = 0; i < MAX_FAILURES; i++) expect(await auth.changePassword(staff, 'x', 'mala', 'otra-clave-larga', t0)).toBe('wrong');
     expect(await auth.changePassword(staff, 'x', PASSWORD, 'otra-clave-larga', t0)).toBe('locked');
+  });
+
+  it('equipo: alta, contraseña nueva y baja, solo dentro de la clínica del administrador', async () => {
+    const auth = app.get(AuthService);
+    const admin = (await (await me(await login())).json()) as StaffPrincipal;
+    const other = await createTestClinic(prisma);
+    const outsider = await prisma.staffUser.create({ data: { clinicId: other.clinicId, email: `fuera-${crypto.randomUUID()}@prueba.test`, passwordHash: 'x', role: 'ADMIN' } });
+    try {
+      const nuevo = `Recep-${crypto.randomUUID()}@prueba.test`;
+      const added = await auth.addMember(admin, nuevo, 'STAFF');
+      if (added === 'exists') throw new Error('no debería existir');
+      expect(await auth.addMember(admin, nuevo.toUpperCase(), 'ADMIN')).toBe('exists');
+      const member = await prisma.staffUser.findUniqueOrThrow({ where: { email: nuevo.toLowerCase() } });
+      expect([member.clinicId, member.role, member.passwordHash.includes(added.password)]).toEqual([clinicId, 'STAFF', false]);
+      expect((await auth.team(clinicId)).map((u) => u.email)).toEqual(expect.arrayContaining([email, nuevo.toLowerCase()]));
+      expect((await auth.team(clinicId)).some((u) => u.id === outsider.id)).toBe(false);
+
+      // Entra con la contraseña generada; al reemplazarla, esa sesión se cierra y solo vale la nueva.
+      const session = await auth.login(nuevo, added.password);
+      if (!session || session === 'locked') throw new Error('no entró');
+      const reset = await auth.resetMember(admin, member.id);
+      if (!reset || reset === 'self') throw new Error('no se reemplazó');
+      expect(await auth.principal(session.token)).toBeNull();
+      expect(await auth.login(nuevo, added.password)).toBeNull();
+      expect(await auth.login(nuevo, reset.password)).toMatchObject({ token: expect.any(String) });
+
+      // Ni a uno mismo ni a alguien de otra clínica.
+      expect(await auth.resetMember(admin, admin.userId)).toBe('self');
+      expect(await auth.removeMember(admin, admin.userId)).toBe('self');
+      expect(await auth.resetMember(admin, outsider.id)).toBeNull();
+      expect(await auth.removeMember(admin, outsider.id)).toBe(false);
+      expect(await prisma.staffUser.findUnique({ where: { id: outsider.id } })).toMatchObject({ passwordHash: 'x' });
+
+      expect(await auth.removeMember(admin, member.id)).toBe(true);
+      expect(await prisma.staffUser.count({ where: { id: member.id } })).toBe(0);
+      expect(await prisma.session.count({ where: { staffUserId: member.id } })).toBe(0);
+    } finally {
+      await deleteTestClinic(prisma, other.clinicId);
+    }
+  });
+
+  it('las rutas del equipo son solo para administradores', () => {
+    const { team, addMember, resetMember, removeMember } = DashboardController.prototype;
+    for (const route of [team, addMember, resetMember, removeMember]) expect(Reflect.getMetadata('__guards__', route)).toEqual([AdminGuard]);
   });
 
   it('logout invalida el token', async () => {

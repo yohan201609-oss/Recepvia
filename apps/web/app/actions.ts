@@ -191,6 +191,32 @@ export async function findPatient(_: FormState, fd: FormData): Promise<FormState
   redirect(`/configuracion/pacientes/${encodeURIComponent(id)}`);
 }
 
+// --- Equipo (solo administradores; la API lo exige) ---
+
+const passwordNotice = (email: string, password: string) =>
+  `Contraseña de ${email}:\n${password}\nCópiala ahora y dásela en persona: no se vuelve a mostrar. Podrá cambiarla en Mi cuenta.`;
+
+export async function addMember(_: FormState, fd: FormData): Promise<FormState> {
+  const email = str(fd, "email").toLowerCase();
+  let password = "";
+  const res = await run(async () => {
+    ({ password } = await api<{ password: string }>("/dashboard/staff", { method: "POST", body: { email, role: str(fd, "role") } }));
+  });
+  return res?.error ? res : { ok: true, notice: passwordNotice(email, password) };
+}
+
+export async function resetMember(_: FormState, fd: FormData): Promise<FormState> {
+  let password = "";
+  const res = await run(async () => {
+    ({ password } = await api<{ password: string }>(`/dashboard/staff/${encodeURIComponent(str(fd, "id"))}/password`, { method: "POST" }));
+  });
+  return res?.error ? res : { ok: true, notice: passwordNotice(str(fd, "email"), password) };
+}
+
+export async function removeMember(_: FormState, fd: FormData): Promise<FormState> {
+  return run(() => api(`/dashboard/staff/${encodeURIComponent(str(fd, "id"))}`, { method: "DELETE" }));
+}
+
 export async function erasePatient(_: FormState, fd: FormData): Promise<FormState> {
   if (str(fd, "confirm") !== "BORRAR") return { error: "Escribe BORRAR para confirmar." };
   const res = await run(() => api(`/dashboard/patients/${encodeURIComponent(str(fd, "id"))}`, { method: "DELETE" }));

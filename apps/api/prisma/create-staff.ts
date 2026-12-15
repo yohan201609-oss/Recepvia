@@ -1,9 +1,9 @@
 // Alta de un usuario del panel: pnpm staff:create <email> [ADMIN|STAFF] [clinicId]
 // La contraseña sale de STAFF_PASSWORD o se genera y se muestra una sola vez (no se guarda en claro).
 import '../src/env.js';
-import { randomBytes } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { z } from 'zod';
+import { generatePassword } from '../src/modules/auth/auth.service.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 
@@ -29,7 +29,7 @@ try {
     console.error(`Ya existe un usuario con el email ${email}.`);
     process.exit(1);
   }
-  const password = process.env.STAFF_PASSWORD || randomBytes(12).toString('base64url');
+  const password = process.env.STAFF_PASSWORD || generatePassword();
   await prisma.staffUser.create({ data: { clinicId: clinic.id, email, role, passwordHash: await hashPassword(password) } });
   console.log(`Usuario ${role} creado en ${clinic.name}: ${email}`);
   if (!process.env.STAFF_PASSWORD) console.log(`Contraseña (guárdala, no se vuelve a mostrar): ${password}`);

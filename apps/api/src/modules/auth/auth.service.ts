@@ -1,6 +1,7 @@
 // Sesiones del panel: token aleatorio para el navegador, solo su SHA-256 en la base.
 import { createHash, randomBytes } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma.service.js';
 import { DUMMY_HASH, hashPassword, verifyPassword } from './password.js';
 
@@ -12,6 +13,9 @@ export const LOCK_MS = 15 * 60_000;
 export type StaffPrincipal = { userId: string; clinicId: string; email: string; role: string; clinicName: string; timezone: string };
 
 const sha256 = (token: string) => createHash('sha256').update(token).digest('hex');
+/** Contraseña inicial o de reemplazo: 16 caracteres aleatorios. La persona la cambia luego en Mi cuenta. */
+export const generatePassword = () => randomBytes(12).toString('base64url');
+export type Role = 'ADMIN' | 'STAFF';
 
 @Injectable()
 export class AuthService {
@@ -19,6 +23,7 @@ export class AuthService {
   // así que la IP sería siempre la del panel: se limita por cuenta.
   // ponytail: en memoria, vale con una sola instancia de la API; con varias, pasar a Redis (INCR + EXPIRE).
   private readonly failures = new Map<string, { count: number; until: number }>();
+  private readonly log = new Logger(AuthService.name);
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -55,6 +60,48 @@ export class AuthService {
       this.prisma.session.deleteMany({ where: { staffUserId: user.id, id: { not: sha256(token) } } }),
     ]);
     return 'ok';
+  }
+
+  // --- Equipo de la clínica. Solo administradores (AdminGuard en el controlador). Todo filtrado por clinicId. ---
+
+  team(clinicId: string) {
+    return this.prisma.staffUser.findMany({ where: { clinicId }, select: { id: true, email: true, role: true }, orderBy: { email: 'asc' } });
+  }
+
+  /** Alta con contraseña aleatoria, que se devuelve una sola vez (solo se guarda su hash). */
+  async addMember(admin: StaffPrincipal, email: string, role: Role): Promise<{ password: string } | 'exists'> {
+    const password = generatePassword();
+    try {
+      const user = await this.prisma.staffUser.create({ data: { clinicId: admin.clinicId, email: email.toLowerCase(), role, passwordHash: await hashPassword(password) } });
+      this.log.log(`Usuario ${user.id} (${role}) añadido por ${admin.userId}`);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return 'exists'; // el email es único en todo Recepvia
+      throw e;
+    }
+    return { password };
+  }
+
+  /** Para quien olvidó su contraseña: una nueva, se cierran sus sesiones y se le quita el bloqueo por intentos. */
+  async resetMember(admin: StaffPrincipal, id: string): Promise<{ password: string } | 'self' | null> {
+    if (id === admin.userId) return 'self';
+    const user = await this.prisma.staffUser.findFirst({ where: { id, clinicId: admin.clinicId } });
+    if (!user) return null;
+    const password = generatePassword();
+    await this.prisma.$transaction([
+      this.prisma.staffUser.update({ where: { id }, data: { passwordHash: await hashPassword(password) } }),
+      this.prisma.session.deleteMany({ where: { staffUserId: id } }),
+    ]);
+    this.failures.delete(user.email);
+    this.log.log(`Contraseña de ${id} reemplazada por ${admin.userId}`);
+    return { password };
+  }
+
+  /** Quita a alguien del equipo; sus sesiones caen con él (onDelete: Cascade). A uno mismo no. */
+  async removeMember(admin: StaffPrincipal, id: string): Promise<boolean | 'self'> {
+    if (id === admin.userId) return 'self';
+    const { count } = await this.prisma.staffUser.deleteMany({ where: { id, clinicId: admin.clinicId } });
+    if (count) this.log.log(`Usuario ${id} quitado por ${admin.userId}`);
+    return count > 0;
   }
 
   private isLocked(key: string, now: Date) {
