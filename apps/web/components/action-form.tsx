@@ -23,14 +23,15 @@ export function ActionForm({
   saved?: string;
 }) {
   const ref = useRef<HTMLFormElement>(null);
-  const [state, dispatch, pending] = useActionState<FormState, FormData>(async (prev, fd) => {
+  const [state, dispatch, pending] = useActionState<(FormState & { n?: number }) | null, FormData>(async (prev, fd) => {
     const next = await action(prev, fd);
     if (next?.ok) {
       if (reset) ref.current?.reset();
       // Dentro de un panel lateral (Drawer), guardar bien lo cierra.
       ref.current?.closest<HTMLElement>("[popover]")?.hidePopover();
     }
-    return next;
+    // n cambia en cada envío: vuelve a montar el aviso de guardado para que su animación empiece de nuevo.
+    return next && { ...next, n: (prev?.n ?? 0) + 1 };
   }, null);
 
   return (
@@ -53,8 +54,14 @@ export function ActionForm({
         </p>
       )}
       {state?.ok && saved && !state.notice && (
-        <p role="status" className="col-span-full flex items-center gap-1.5 text-sm font-medium text-emerald-700">
-          ✓ {saved}
+        // Aviso flotante: en formularios largos el final queda fuera de la vista. Se desvanece solo (globals.css).
+        <p
+          key={state.n}
+          role="status"
+          className="toast fixed right-6 bottom-6 z-50 flex items-center gap-2 rounded-xl bg-stone-900 px-4 py-3 text-sm font-medium text-white shadow-xl"
+        >
+          <span className="grid size-5 place-items-center rounded-full bg-emerald-500 text-xs">✓</span>
+          {saved}
         </p>
       )}
       {state?.notice && (

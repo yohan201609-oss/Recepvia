@@ -62,3 +62,30 @@ export const shortTime = (iso: string, tz: string) => time(iso, tz).replace(/\s*
 
 /** "+18095550304" → "(809) 555-0304". Otros países, tal cual. */
 export const phone = (e164: string) => e164.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3");
+
+/** "08:00" → "8:00 a. m."; "12:00" → "12:00 p. m." */
+export function clock(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
+}
+
+const DAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+/** Horario semanal en una línea, juntando días seguidos iguales: "Lun–Vie 8:00 a. m.–12:00 p. m. y 2:00 p. m.–6:00 p. m. · Sáb 8:00 a. m.–12:00 p. m." */
+export function hoursSummary(hours: { weekday: number; start: string; end: string }[]): string {
+  const dayText = (wd: number) =>
+    hours
+      .filter((h) => h.weekday === wd)
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .map((h) => `${clock(h.start)}–${clock(h.end)}`)
+      .join(" y ");
+  const groups: { from: number; to: number; text: string }[] = [];
+  for (const wd of [1, 2, 3, 4, 5, 6, 0]) {
+    const text = dayText(wd);
+    const last = groups.at(-1);
+    if (last && last.text === text && (last.to + 1) % 7 === wd) last.to = wd;
+    else groups.push({ from: wd, to: wd, text });
+  }
+  const parts = groups.filter((g) => g.text).map((g) => `${DAY_SHORT[g.from]}${g.to !== g.from ? `–${DAY_SHORT[g.to]}` : ""} ${g.text}`);
+  return parts.join(" · ") || "Sin horario: el asistente no le ofrecerá citas";
+}

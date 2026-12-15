@@ -64,3 +64,7 @@ const AVATARS = [
 ];
 /** Color estable por nombre (o teléfono), para que cada paciente se reconozca de un vistazo. */
 export const avatarColor = (key: string) => AVATARS[[...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % AVATARS.length];
+
+/** Interruptor (checkbox con aspecto de switch), sin JavaScript. */
+export const toggle =
+  "relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-stone-300 transition-colors checked:bg-teal-600 before:absolute before:top-0.5 before:left-0.5 before:size-4 before:rounded-full before:bg-white before:shadow-sm before:transition-transform checked:before:translate-x-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700";
