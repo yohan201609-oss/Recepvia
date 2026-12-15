@@ -1,5 +1,6 @@
 import { Logo } from "@/components/logo";
 import { unstable_rethrow } from "next/navigation";
+import Link from "next/link";
 import { Suspense } from "react";
 import { logout } from "@/app/actions";
 import { Icon } from "@/components/icons";
@@ -30,7 +31,7 @@ async function ClinicName() {
   const me = await orNull(api<Me>("/auth/me"));
   if (!me) return null;
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
+    <Link href="/cuenta" title="Mi cuenta" className="-m-1.5 flex min-w-0 items-center gap-2.5 rounded-lg p-1.5 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-amber-300">
       <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-amber-200 text-xs font-semibold text-amber-950">
         {initials(me.clinicName)}
       </span>
@@ -38,7 +39,7 @@ async function ClinicName() {
         <p className="truncate text-sm font-medium text-white">{me.clinicName}</p>
         <p className="truncate text-xs text-teal-200/70">{me.email}</p>
       </div>
-    </div>
+    </Link>
   );
 }
 
@@ -63,7 +64,11 @@ export default function PanelLayout({ children }: LayoutProps<"/">) {
       <header className="sticky top-0 z-20 bg-gradient-to-b from-teal-900 to-teal-950 text-white shadow-lg lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-64 lg:flex-col">
         <div className="flex items-center justify-between gap-3 px-4 pt-3 lg:px-5 lg:pt-5 lg:pb-6">
           <Logo inverse />
-          <div className="lg:hidden">
+          <div className="flex items-center gap-1 lg:hidden">
+            <Link href="/cuenta" title="Mi cuenta" className="rounded-lg p-2 text-teal-200/80 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-300">
+              <Icon name="user" className="size-4.5" />
+              <span className="sr-only">Mi cuenta</span>
+            </Link>
             <LogoutButton />
           </div>
         </div>

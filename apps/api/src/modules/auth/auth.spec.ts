@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import { PrismaModule, PrismaService } from '../../prisma.service.js';
 import { createTestClinic, deleteTestClinic } from '../../testing/fixtures.js';
 import { AuthModule } from './auth.module.js';
-import { AuthService, LOCK_MS, MAX_FAILURES } from './auth.service.js';
+import { AuthService, LOCK_MS, MAX_FAILURES, type StaffPrincipal } from './auth.service.js';
 import { hashPassword, verifyPassword } from './password.js';
 
 const PASSWORD = 'clave-de-prueba-123';
@@ -88,6 +88,36 @@ describe('auth del panel', () => {
     expect(await prisma.session.count({ where: { id: token } })).toBe(0);
     await prisma.session.updateMany({ where: { staffUser: { email } }, data: { expiresAt: new Date(Date.now() - 1000) } });
     expect((await me(token)).status).toBe(401);
+  });
+
+  it('cambiar la contraseña exige la actual, cierra las otras sesiones y mantiene la propia', async () => {
+    const NEW = 'nueva-clave-segura-456';
+    const [mine, other] = [await login(), await login()];
+    const change = (body: unknown) => post('/auth/password', body, mine);
+
+    expect((await post('/auth/password', { currentPassword: PASSWORD, newPassword: NEW })).status).toBe(401); // sin sesión
+    expect((await change({ currentPassword: PASSWORD, newPassword: 'corta' })).status).toBe(400);
+    expect((await change({ currentPassword: PASSWORD, newPassword: PASSWORD })).status).toBe(400);
+    const wrong = await change({ currentPassword: 'no-es-esta', newPassword: NEW });
+    expect([wrong.status, ((await wrong.json()) as { message: string }).message]).toEqual([400, 'La contraseña actual no es correcta']);
+    expect((await me(other)).status).toBe(200); // nada cambió todavía
+
+    expect((await change({ currentPassword: PASSWORD, newPassword: NEW })).status).toBe(204);
+    expect((await me(mine)).status).toBe(200);
+    expect((await me(other)).status).toBe(401);
+    expect((await post('/auth/login', { email, password: PASSWORD })).status).toBe(401);
+    expect((await post('/auth/login', { email, password: NEW })).status).toBe(200);
+
+    // Volver a la original, para las demás pruebas.
+    expect((await change({ currentPassword: NEW, newPassword: PASSWORD })).status).toBe(204);
+  });
+
+  it('cambiar la contraseña con la actual mal también se bloquea tras 5 fallos', async () => {
+    const auth = app.get(AuthService);
+    const staff = (await (await me(await login())).json()) as StaffPrincipal;
+    const t0 = new Date(Date.now() - 2 * LOCK_MS); // reloj del pasado: no deja la cuenta bloqueada
+    for (let i = 0; i < MAX_FAILURES; i++) expect(await auth.changePassword(staff, 'x', 'mala', 'otra-clave-larga', t0)).toBe('wrong');
+    expect(await auth.changePassword(staff, 'x', PASSWORD, 'otra-clave-larga', t0)).toBe('locked');
   });
 
   it('logout invalida el token', async () => {

@@ -46,6 +46,12 @@ export async function login(_: FormState, fd: FormData): Promise<FormState> {
   redirect("/");
 }
 
+export async function changePassword(_: FormState, fd: FormData): Promise<FormState> {
+  const [currentPassword, newPassword] = [String(fd.get("currentPassword") ?? ""), String(fd.get("newPassword") ?? "")];
+  if (newPassword !== String(fd.get("repeatPassword") ?? "")) return { error: "Las dos contraseñas nuevas no coinciden." };
+  return run(() => api("/auth/password", { method: "POST", body: { currentPassword, newPassword } }));
+}
+
 export async function logout() {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;

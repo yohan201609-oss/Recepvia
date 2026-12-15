@@ -2,7 +2,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service.js';
-import { DUMMY_HASH, verifyPassword } from './password.js';
+import { DUMMY_HASH, hashPassword, verifyPassword } from './password.js';
 
 export const SESSION_TTL_MS = 7 * 86_400_000;
 export const MAX_FAILURES = 5;
@@ -24,17 +24,11 @@ export class AuthService {
 
   async login(email: string, password: string, now = new Date()): Promise<{ token: string; expiresAt: Date } | 'locked' | null> {
     const key = email.trim().toLowerCase();
-    const f = this.failures.get(key);
-    if (f && f.until > +now && f.count >= MAX_FAILURES) return 'locked';
+    if (this.isLocked(key, now)) return 'locked';
 
     const user = await this.prisma.staffUser.findUnique({ where: { email: key } });
     const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-    if (!user || !ok) {
-      if (f && f.until > +now) f.count++;
-      else this.failures.set(key, { count: 1, until: +now + LOCK_MS });
-      if (this.failures.size > 10_000) for (const [k, v] of this.failures) if (v.until <= +now) this.failures.delete(k);
-      return null;
-    }
+    if (!user || !ok) return this.fail(key, now);
     this.failures.delete(key);
 
     const token = randomBytes(32).toString('base64url');
@@ -44,6 +38,36 @@ export class AuthService {
       this.prisma.session.create({ data: { id: sha256(token), staffUserId: user.id, clinicId: user.clinicId, expiresAt } }),
     ]);
     return { token, expiresAt };
+  }
+
+  /**
+   * Cambia la contraseña comprobando la actual (cuenta como intento fallido si no coincide) y cierra las demás
+   * sesiones del usuario: si alguien más la conocía, queda fuera.
+   */
+  async changePassword(staff: StaffPrincipal, token: string, current: string, next: string, now = new Date()): Promise<'ok' | 'wrong' | 'locked'> {
+    const key = staff.email.toLowerCase();
+    if (this.isLocked(key, now)) return 'locked';
+    const user = await this.prisma.staffUser.findUniqueOrThrow({ where: { id: staff.userId } });
+    if (!(await verifyPassword(current, user.passwordHash))) return this.fail(key, now) ?? 'wrong';
+    this.failures.delete(key);
+    await this.prisma.$transaction([
+      this.prisma.staffUser.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(next) } }),
+      this.prisma.session.deleteMany({ where: { staffUserId: user.id, id: { not: sha256(token) } } }),
+    ]);
+    return 'ok';
+  }
+
+  private isLocked(key: string, now: Date) {
+    const f = this.failures.get(key);
+    return !!f && f.until > +now && f.count >= MAX_FAILURES;
+  }
+
+  private fail(key: string, now: Date): null {
+    const f = this.failures.get(key);
+    if (f && f.until > +now) f.count++;
+    else this.failures.set(key, { count: 1, until: +now + LOCK_MS });
+    if (this.failures.size > 10_000) for (const [k, v] of this.failures) if (v.until <= +now) this.failures.delete(k);
+    return null;
   }
 
   async logout(token: string): Promise<void> {
