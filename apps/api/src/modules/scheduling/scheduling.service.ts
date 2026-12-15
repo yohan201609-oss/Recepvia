@@ -339,7 +339,7 @@ export class SchedulingService {
       try {
         await listener(change);
       } catch (e) {
-        this.log.error(`Fallo al reaccionar a ${change.type} de la cita ${change.appointment.id}: ${e instanceof Error ? e.message : String(e)}`);
+        this.log.error(`Fallo al reaccionar a ${change.type} de la cita ${change.appointment.id}: ${e instanceof Error ? e.message : String(e)}`, e);
       }
     }
   }

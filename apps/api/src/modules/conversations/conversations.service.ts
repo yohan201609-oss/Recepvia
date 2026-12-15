@@ -92,7 +92,7 @@ export class ConversationsService {
     try {
       reply = await this.agent.respond(ctx, text, now);
     } catch (e) {
-      this.log.error(`Fallo del agente (conversación ${ctx.conversation.id}): ${e instanceof Error ? e.message : String(e)}`);
+      this.log.error(`Fallo del agente (conversación ${ctx.conversation.id}): ${e instanceof Error ? e.message : String(e)}`, e);
       return this.reply(ctx, 'Disculpa, ahora mismo no puedo responder. ¿Quieres que te comunique con alguien del equipo?');
     }
     if (reply.text) await this.reply(ctx, reply.text);

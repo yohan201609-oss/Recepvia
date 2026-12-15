@@ -62,7 +62,7 @@ El paciente escribe por WhatsApp → un agente de IA con alcance acotado respond
 | Panel | Next.js (App Router) + Tailwind | Mismo lenguaje, despliegue simple |
 | Auth panel | Email + contraseña con sesiones (o magic link) | Sin dependencias externas en MVP |
 | Infra | Docker Compose; VPS (Hetzner / DigitalOcean) | Barato, control total |
-| Observabilidad | Logs JSON (pino) + Sentry | Mínimo viable |
+| Observabilidad | Logs JSON (ConsoleLogger de Nest, `json` en producción) + Sentry (`@sentry/node`) | Mínimo viable; pino no aporta nada aquí |
 
 > Decisión: **no usamos n8n** en el producto. Sirve para prototipar, pero la agenda con transacciones, concurrencia y multi-tenant tiene que estar en código.
 

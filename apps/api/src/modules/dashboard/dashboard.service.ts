@@ -121,7 +121,7 @@ export class DashboardService {
       return true;
     } catch (e) {
       // La cita ya está cancelada: un envío fallido no la deshace, solo hace que recepción llame.
-      if (!(e instanceof OutsideWindowError)) this.log.error(`No se pudo avisar la cancelación de ${appt.patientId}: ${e instanceof Error ? e.message : String(e)}`);
+      if (!(e instanceof OutsideWindowError)) this.log.error(`No se pudo avisar la cancelación de ${appt.patientId}: ${e instanceof Error ? e.message : String(e)}`, e);
       return false;
     }
   }

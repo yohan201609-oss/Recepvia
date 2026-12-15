@@ -92,7 +92,7 @@ export class ProactiveService {
         );
         offered.push(entry.id);
       } catch (e) {
-        this.log.error(`No se pudo ofrecer el hueco a la entrada ${entry.id}: ${e instanceof Error ? e.message : String(e)}`);
+        this.log.error(`No se pudo ofrecer el hueco a la entrada ${entry.id}: ${e instanceof Error ? e.message : String(e)}`, e);
       }
     }
     if (offered.length) await this.scheduling.markWaitlistOffered(job.clinicId, offered);
