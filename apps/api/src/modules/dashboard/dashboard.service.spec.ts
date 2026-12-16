@@ -212,6 +212,33 @@ describe('panel: configuración', () => {
 });
 
 describe('panel: resultados', () => {
+  it('tiempo de respuesta: mediana por mes desde el primer mensaje de cada turno del paciente', async () => {
+    const c = await createTestClinic(prisma, 1);
+    try {
+      const { id: conversationId } = await prisma.conversation.create({ data: { clinicId: c.clinicId, patientId: c.patientIds[0] } });
+      const msg = (direction: 'IN' | 'OUT', date: string, time: string, sec = 0) => ({
+        conversationId, direction, type: 'text', body: 'x', createdAt: new Date(+at(date, time) + sec * 1000),
+      });
+      await prisma.message.createMany({
+        data: [
+          // Turno 1: dos mensajes seguidos del paciente; se cuenta desde el primero → 30 s.
+          msg('IN', '2030-02-04', '10:00'), msg('IN', '2030-02-04', '10:00', 20), msg('OUT', '2030-02-04', '10:00', 30),
+          // Turno 2: respuesta a los 10 s; turno 3: a los 600 s (la mediana de 10, 30 y 600 es 30).
+          msg('IN', '2030-02-05', '10:00'), msg('OUT', '2030-02-05', '10:00', 10), msg('OUT', '2030-02-05', '10:00', 15),
+          msg('IN', '2030-02-06', '10:00'), msg('OUT', '2030-02-06', '10:10'),
+          // Sin respuesta todavía: no cuenta.
+          msg('IN', '2030-02-07', '10:00'),
+          // Recordatorio de enero sin mensaje del paciente: no es un turno.
+          msg('OUT', '2030-01-20', '10:00'),
+        ],
+      });
+      const { months } = await dashboard.results(c.clinicId, at('2030-02-15', '12:00'), 2);
+      expect(months.map((m) => [m.month, m.responseSeconds])).toEqual([['2030-01', null], ['2030-02', 30]]);
+    } finally {
+      await deleteTestClinic(prisma, c.clinicId);
+    }
+  });
+
   it('cuenta por mes local: agente (y fuera de horario), confirmación, inasistencias y lista de espera', async () => {
     const c = await createTestClinic(prisma, 1);
     try {
@@ -226,10 +253,12 @@ describe('panel: resultados', () => {
           { ...base, ...slot('11:00'), source: 'STAFF', status: 'CANCELLED', createdAt: at('2030-02-02', '10:00') },
         ],
       });
-      const rows = await dashboard.results(c.clinicId, at('2030-02-15', '12:00'), 2);
-      expect(rows).toEqual([
-        { month: '2030-01', bookedByAgent: 1, bookedByAgentAfterHours: 1, appointments: 0, confirmed: 0, confirmationRate: null, completed: 0, noShows: 0, noShowRate: null, recoveredFromWaitlist: 0 },
-        { month: '2030-02', bookedByAgent: 1, bookedByAgentAfterHours: 0, appointments: 3, confirmed: 2, confirmationRate: 66.7, completed: 2, noShows: 1, noShowRate: 33.3, recoveredFromWaitlist: 1 },
+      await dashboard.setBaseline(c.clinicId, 25);
+      const { baselineNoShowRate, months } = await dashboard.results(c.clinicId, at('2030-02-15', '12:00'), 2);
+      expect(baselineNoShowRate).toBe(25);
+      expect(months).toEqual([
+        { month: '2030-01', bookedByAgent: 1, bookedByAgentAfterHours: 1, appointments: 0, confirmed: 0, confirmationRate: null, completed: 0, noShows: 0, noShowRate: null, recoveredFromWaitlist: 0, responseSeconds: null },
+        { month: '2030-02', bookedByAgent: 1, bookedByAgentAfterHours: 0, appointments: 3, confirmed: 2, confirmationRate: 66.7, completed: 2, noShows: 1, noShowRate: 33.3, recoveredFromWaitlist: 1, responseSeconds: null },
       ]);
     } finally {
       await deleteTestClinic(prisma, c.clinicId);

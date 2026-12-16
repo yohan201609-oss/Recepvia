@@ -138,6 +138,13 @@ function parseFaq(text: string): Record<string, string> | string {
   return faq;
 }
 
+export async function setBaseline(_: FormState, fd: FormData): Promise<FormState> {
+  const raw = str(fd, "noShowRate").replace(",", ".");
+  const noShowRate = raw === "" ? null : Number(raw);
+  if (noShowRate !== null && !(noShowRate >= 0 && noShowRate <= 100)) return { error: "Escribe un porcentaje entre 0 y 100." };
+  return run(() => api("/dashboard/baseline", { method: "PUT", body: { noShowRate } }));
+}
+
 export async function updateClinic(_: FormState, fd: FormData) {
   const faq = parseFaq(str(fd, "faq"));
   if (typeof faq === "string") return { error: faq };

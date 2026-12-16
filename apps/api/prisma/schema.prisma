@@ -10,15 +10,16 @@ datasource db {
 }
 
 model Clinic {
-  id              String   @id @default(cuid())
-  name            String
-  timezone        String   @default("America/Santo_Domingo")
-  waPhoneNumberId String   @unique // phone_number_id de Meta
-  waAccessToken   String // cifrado en reposo
-  address         String?
-  mapsUrl         String?
-  faq             Json? // preguntas frecuentes y precios publicados
-  createdAt       DateTime @default(now())
+  id                 String   @id @default(cuid())
+  name               String
+  timezone           String   @default("America/Santo_Domingo")
+  waPhoneNumberId    String   @unique // phone_number_id de Meta
+  waAccessToken      String // cifrado en reposo
+  address            String?
+  mapsUrl            String?
+  faq                Json? // preguntas frecuentes y precios publicados
+  baselineNoShowRate Float? // % de inasistencias antes de Recepvia (lo dice la clínica), para comparar en Resultados
+  createdAt          DateTime @default(now())
 
   professionals Professional[]
   services      Service[]
@@ -164,17 +165,17 @@ model WaitlistEntry {
 }
 
 model Conversation {
-  id            String    @id @default(cuid())
-  clinicId      String
-  patientId     String
-  mode          String    @default("AGENT") // AGENT | HUMAN
-  lastInboundAt DateTime? // para la ventana de 24 h
+  id             String    @id @default(cuid())
+  clinicId       String
+  patientId      String
+  mode           String    @default("AGENT") // AGENT | HUMAN
+  lastInboundAt  DateTime? // para la ventana de 24 h
   // Desde cuándo espera a una persona: traspaso del agente o mensaje en modo HUMAN. Se limpia cuando el equipo
   // responde o la devuelve al agente. No se deduce del último mensaje: tras el traspaso el agente siempre contesta.
   attentionSince DateTime?
 
-  clinic   Clinic    @relation(fields: [clinicId], references: [id])
-  patient  Patient   @relation(fields: [patientId], references: [id])
+  clinic    Clinic     @relation(fields: [clinicId], references: [id])
+  patient   Patient    @relation(fields: [patientId], references: [id])
   messages  Message[]
   proposals Proposal[]
 

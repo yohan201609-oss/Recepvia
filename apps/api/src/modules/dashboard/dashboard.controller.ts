@@ -33,6 +33,7 @@ export const schemas = {
   mode: z.object({ mode: z.enum(['AGENT', 'HUMAN']) }),
   reply: z.object({ text: z.string().trim().min(1).max(4096) }),
   findPatient: z.object({ phone: z.string().trim().min(7).max(25) }),
+  baseline: z.object({ noShowRate: z.number().min(0).max(100).nullable() }),
   member: z.object({ email: z.email('Email no válido').max(200), role: z.enum(['ADMIN', 'STAFF']) }),
   clinic: z.object({
     name: z.string().trim().min(1).max(120),
@@ -228,5 +229,11 @@ export class DashboardController {
   @Get('results')
   results(@Staff() s: StaffPrincipal) {
     return this.dashboard.results(s.clinicId);
+  }
+
+  @Put('baseline')
+  @HttpCode(204)
+  setBaseline(@Staff() s: StaffPrincipal, @Body({ schema: schemas.baseline }) b: z.infer<typeof schemas.baseline>) {
+    return this.dashboard.setBaseline(s.clinicId, b.noShowRate);
   }
 }

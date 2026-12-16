@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { setBaseline } from "@/app/actions";
+import { ActionForm } from "@/components/action-form";
 import { Loading } from "@/components/loading";
 import { PageHeader, Stat } from "@/components/page";
-import { card, panel, h2, muted } from "@/components/ui";
-import { api, type MonthResult } from "@/lib/api";
+import { btn, btnGhost, card, h2, hint, input, label, muted, panel } from "@/components/ui";
+import { api, type MonthResult, type Results as ResultsData } from "@/lib/api";
 import { monthLabel } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Resultados · Recepvia" };
@@ -17,6 +19,13 @@ export default function ResultsPage() {
 }
 
 const pct = (v: number | null) => (v === null ? "—" : `${v.toLocaleString("es-DO")} %`);
+/** 45 → "45 s", 200 → "3 min", 4000 → "1 h 7 min". */
+const duration = (s: number | null) => {
+  if (s === null) return "—";
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+};
 const shortMonth = (month: string) => monthLabel(month).split(" ")[0].slice(0, 3);
 
 /** "+3 vs. noviembre" / "−5 pts vs. noviembre". `better` dice si subir es bueno (las inasistencias, no). */
@@ -37,7 +46,7 @@ function Delta({ now, before, prevMonth, unit = "", better = "up" }: { now: numb
 }
 
 async function Results() {
-  const rows = await api<MonthResult[]>("/dashboard/results");
+  const { baselineNoShowRate, months: rows } = await api<ResultsData>("/dashboard/results");
   const current = rows.at(-1);
   const prev = rows.at(-2) ?? null;
   const prevMonth = prev ? monthLabel(prev.month).split(" ")[0] : "";
@@ -79,6 +88,25 @@ async function Results() {
         </dl>
       )}
 
+      <div className="grid gap-4 lg:grid-cols-2">
+        <NoShowComparison baseline={baselineNoShowRate} rows={rows} />
+        <section className={`${card} flex flex-col gap-4`} aria-labelledby="g-respuesta">
+          <div>
+            <h2 id="g-respuesta" className={h2}>
+              Tiempo de respuesta
+            </h2>
+            <p className={`${muted} mt-0.5`}>Lo que tarda un paciente en recibir respuesta cuando escribe, sea del asistente o del equipo.</p>
+          </div>
+          <div>
+            <p className="text-5xl font-semibold tracking-tight tabular-nums text-stone-950">{duration(current?.responseSeconds ?? null)}</p>
+            <p className={`${muted} mt-1`}>
+              este mes: la mitad de los pacientes recibió respuesta en menos de eso.
+              {prev && prev.responseSeconds !== null && ` En ${prevMonth}: ${duration(prev.responseSeconds)}.`}
+            </p>
+          </div>
+        </section>
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         <section className={card} aria-labelledby="g-whatsapp">
           <h2 id="g-whatsapp" className={h2}>
@@ -117,7 +145,8 @@ async function Results() {
                 <th scope="col" className="px-4 py-2.5 text-right">Confirmación</th>
                 <th scope="col" className="px-4 py-2.5 text-right">No vinieron</th>
                 <th scope="col" className="px-4 py-2.5 text-right">Inasistencia</th>
-                <th scope="col" className="px-5 py-2.5 text-right">Lista de espera</th>
+                <th scope="col" className="px-4 py-2.5 text-right">Lista de espera</th>
+                <th scope="col" className="px-5 py-2.5 text-right">Respuesta</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 text-stone-700 tabular-nums">
@@ -132,7 +161,8 @@ async function Results() {
                   <td className="px-4 py-2.5 text-right">{pct(r.confirmationRate)}</td>
                   <td className="px-4 py-2.5 text-right">{r.noShows}</td>
                   <td className="px-4 py-2.5 text-right">{pct(r.noShowRate)}</td>
-                  <td className="px-5 py-2.5 text-right">{r.recoveredFromWaitlist}</td>
+                  <td className="px-4 py-2.5 text-right">{r.recoveredFromWaitlist}</td>
+                  <td className="px-5 py-2.5 text-right">{duration(r.responseSeconds)}</td>
                 </tr>
               ))}
             </tbody>
@@ -140,10 +170,95 @@ async function Results() {
         </div>
         <p className="border-t border-stone-100 px-5 py-3 text-xs text-stone-500">
           Confirmación: citas del mes (sin canceladas) que el paciente confirmó. Inasistencia: no vinieron sobre atendidas + no vinieron. «Con la clínica
-          cerrada»: pedidas fuera del horario de todos los profesionales.
+          cerrada»: pedidas fuera del horario de todos los profesionales. Respuesta: mediana del tiempo hasta la primera respuesta cada vez que el paciente escribe.
         </p>
       </section>
     </div>
+  );
+}
+
+/**
+ * El argumento de venta: inasistencias antes de Recepvia (las dice la clínica) frente a los últimos 3 meses juntos,
+ * que con pocas citas al mes dan una cifra más estable que el mes en curso.
+ */
+function NoShowComparison({ baseline, rows }: { baseline: number | null; rows: MonthResult[] }) {
+  const recent = rows.slice(-3);
+  const noShows = recent.reduce((n, r) => n + r.noShows, 0);
+  const attended = recent.reduce((n, r) => n + r.completed, 0);
+  const now = noShows + attended ? Math.round((noShows / (noShows + attended)) * 1000) / 10 : null;
+  const diff = baseline !== null && now !== null ? Math.round((now - baseline) * 10) / 10 : null;
+
+  const form = (
+    <ActionForm action={setBaseline} saved="Guardado" className="flex flex-wrap items-end gap-3">
+      <label className={label}>
+        Inasistencia antes de Recepvia (%)
+        {/* Texto y no number: un input number descarta la coma en algunos navegadores ("22,5" → 225). */}
+        <input
+          name="noShowRate"
+          inputMode="decimal"
+          pattern="(100|\d{1,2})([.,]\d{1,2})?"
+          title="Un porcentaje entre 0 y 100, por ejemplo 18 o 22,5"
+          defaultValue={baseline?.toLocaleString("es-DO") ?? ""}
+          placeholder="20"
+          autoComplete="off"
+          className={`${input} w-28`}
+        />
+        <span className={hint}>Déjalo vacío para quitarla.</span>
+      </label>
+      <button type="submit" className={baseline === null ? btn : btnGhost}>
+        Guardar
+      </button>
+    </ActionForm>
+  );
+
+  return (
+    <section className={`${card} flex flex-col gap-4`} aria-labelledby="g-antes">
+      <div>
+        <h2 id="g-antes" className={h2}>
+          Inasistencias: antes y ahora
+        </h2>
+        <p className={`${muted} mt-0.5`}>De cada 100 pacientes con cita, cuántos no venían antes de Recepvia y cuántos no vienen ahora.</p>
+      </div>
+      {baseline === null ? (
+        <>
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            Falta la cifra de antes. Pídela a la clínica (de su agenda de los meses previos) para poder comparar.
+          </p>
+          {form}
+        </>
+      ) : (
+        <>
+          <dl className="grid grid-cols-2 gap-3">
+            <div className="rounded-lg bg-stone-50 p-3">
+              <dt className="text-xs text-stone-500">Antes</dt>
+              <dd className="text-3xl font-semibold tabular-nums text-stone-950">{pct(baseline)}</dd>
+            </div>
+            <div className="rounded-lg bg-stone-50 p-3">
+              <dt className="text-xs text-stone-500">Últimos 3 meses</dt>
+              <dd className="text-3xl font-semibold tabular-nums text-stone-950">{pct(now)}</dd>
+            </div>
+          </dl>
+          <p className="text-sm text-stone-700">
+            {diff === null ? (
+              "Aún no hay citas atendidas o marcadas como «no vino» para comparar."
+            ) : diff === 0 ? (
+              "Igual que antes."
+            ) : (
+              <>
+                <span className={`font-medium ${diff < 0 ? "text-emerald-700" : "text-red-700"}`}>
+                  {diff < 0 ? "▼" : "▲"} {Math.abs(diff).toLocaleString("es-DO")} puntos
+                </span>{" "}
+                {diff < 0 ? "menos inasistencias que antes de Recepvia." : "más inasistencias que antes de Recepvia."}
+              </>
+            )}
+          </p>
+          <details className="text-sm">
+            <summary className="cursor-pointer text-stone-500 hover:text-stone-800">Cambiar la cifra de antes</summary>
+            <div className="mt-3">{form}</div>
+          </details>
+        </>
+      )}
+    </section>
   );
 }
 

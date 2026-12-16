@@ -280,19 +280,33 @@ export class DashboardService {
 
   /**
    * Métricas por mes (zona de la clínica), los últimos `months` meses incluido el actual:
-   * citas del agente (y cuántas se pidieron con la clínica cerrada), confirmación, inasistencias y lista de espera.
+   * citas del agente (y cuántas se pidieron con la clínica cerrada), confirmación, inasistencias, lista de espera y
+   * tiempo de respuesta. Con la tasa de inasistencias que la clínica tenía antes de Recepvia, para comparar.
    */
   async results(clinicId: string, now = new Date(), months = 6) {
-    const tz = await this.timezone(clinicId);
+    const { timezone: tz, baselineNoShowRate } = await this.prisma.clinic.findUniqueOrThrow({ where: { id: clinicId }, select: { timezone: true, baselineNoShowRate: true } });
     const keys = lastMonths(formatInTimeZone(now, tz, 'yyyy-MM'), months);
     const since = fromZonedTime(`${keys[0]}-01T00:00:00`, tz);
-    const [appointments, professionals] = await Promise.all([
+    const [appointments, professionals, turns] = await Promise.all([
       // ponytail: se agrega en memoria; con miles de citas al mes, pasar a GROUP BY en SQL.
       this.prisma.appointment.findMany({
         where: { clinicId, OR: [{ startsAt: { gte: since } }, { createdAt: { gte: since } }] },
         select: { source: true, status: true, startsAt: true, createdAt: true, confirmedAt: true },
       }),
       this.prisma.professional.findMany({ where: { clinicId }, select: { weeklyHours: true } }),
+      // Cada vez que el paciente escribe tras una respuesta (el primer mensaje de su turno) y la primera respuesta
+      // que recibe después, sea del asistente o del equipo.
+      this.prisma.$queryRaw<{ asked: Date; answered: Date | null }[]>`
+        WITH m AS (
+          SELECT msg."conversationId", msg.direction, msg."createdAt",
+                 lag(msg.direction) OVER (PARTITION BY msg."conversationId" ORDER BY msg."createdAt", msg.id) AS prev
+          FROM "Message" msg JOIN "Conversation" c ON c.id = msg."conversationId"
+          WHERE c."clinicId" = ${clinicId} AND msg."createdAt" >= ${since}
+        )
+        SELECT m."createdAt" AS asked,
+               (SELECT min(o."createdAt") FROM "Message" o
+                 WHERE o."conversationId" = m."conversationId" AND o.direction = 'OUT' AND o."createdAt" >= m."createdAt") AS answered
+        FROM m WHERE m.direction = 'IN' AND m.prev IS DISTINCT FROM 'IN'`,
     ]);
     const hours = professionals.flatMap((p) => asWeeklyHours(p.weeklyHours));
     const isOpen = (d: Date) => {
@@ -301,7 +315,7 @@ export class DashboardService {
     };
     const month = (d: Date) => formatInTimeZone(d, tz, 'yyyy-MM');
 
-    return keys.map((key) => {
+    const rows = keys.map((key) => {
       const created = appointments.filter((a) => month(a.createdAt) === key);
       const held = appointments.filter((a) => month(a.startsAt) === key && a.status !== 'CANCELLED');
       const agent = created.filter((a) => a.source === 'WHATSAPP_AGENT');
@@ -319,8 +333,16 @@ export class DashboardService {
         noShows,
         noShowRate: rate(noShows, completed + noShows),
         recoveredFromWaitlist: created.filter((a) => a.source === 'WAITLIST').length,
+        // Mediana en segundos de los turnos respondidos ese mes (la media se dispara con una sola respuesta tardía).
+        responseSeconds: median(turns.filter((t) => t.answered && month(t.asked) === key).map((t) => (+t.answered! - +t.asked) / 1000)),
       };
     });
+    return { baselineNoShowRate, months: rows };
+  }
+
+  /** Tasa de inasistencias (%) que la clínica tenía antes de Recepvia; null para borrarla. */
+  async setBaseline(clinicId: string, noShowRate: number | null) {
+    await this.prisma.clinic.update({ where: { id: clinicId }, data: { baselineNoShowRate: noShowRate } });
   }
 
   private async timezone(clinicId: string) {
@@ -338,6 +360,12 @@ const addDays = (date: string, n: number) => {
 const sameName = (a: string, b: string) => a.trim().replace(/\s+/g, ' ').localeCompare(b.trim().replace(/\s+/g, ' '), 'es', { sensitivity: 'base' }) === 0;
 const dayDiff = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
 const rate = (n: number, d: number) => (d ? Math.round((n / d) * 1000) / 10 : null); // porcentaje con un decimal
+const median = (xs: number[]) => {
+  if (!xs.length) return null;
+  const s = xs.toSorted((a, b) => a - b);
+  const mid = s.length >> 1;
+  return Math.round(s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2);
+};
 
 /** "2030-03" y los meses anteriores, del más antiguo al actual. */
 function lastMonths(current: string, n: number): string[] {

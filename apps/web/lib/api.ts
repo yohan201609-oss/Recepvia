@@ -129,4 +129,7 @@ export type MonthResult = {
   noShows: number;
   noShowRate: number | null;
   recoveredFromWaitlist: number;
+  /** Mediana, en segundos, de lo que tardó el paciente en recibir respuesta; null sin turnos respondidos. */
+  responseSeconds: number | null;
 };
+export type Results = { baselineNoShowRate: number | null; months: MonthResult[] };
