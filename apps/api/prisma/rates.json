@@ -1,0 +1,19 @@
+{
+  "_nota": "Tarifas para pnpm costs. Cuando cambie un precio, AÑADE una entrada con su fecha 'from' (no edites la vieja: los meses pasados se siguen calculando con ella). Claude: US$ por millón de tokens, de platform.claude.com/docs (precios). WhatsApp: US$ por mensaje enviado según la tabla de Meta para República Dominicana (WhatsApp Manager → Precios); SERVICE es gratis. null = aún sin cargar.",
+  "rates": [
+    {
+      "from": "2026-11-01",
+      "claude": {
+        "claude-haiku-5-5": { "input": 0.1, "output": 0.5 },
+        "claude-sonnet-5-5": { "input": 2, "output": 10 },
+        "claude-opus-5-5": { "input": 4, "output": 20 }
+      },
+      "whatsapp": {
+        "SERVICE": 0,
+        "UTILITY": null,
+        "MARKETING": null,
+        "AUTHENTICATION": null
+      }
+    }
+  ]
+}

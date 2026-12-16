@@ -6,7 +6,9 @@
 #   4. Alta de cada clínica piloto:
 #      docker compose -f docker-compose.prod.yml exec -e WA_ACCESS_TOKEN=... api tsx prisma/create-clinic.ts "<nombre>" <phone_number_id> <email>
 #   5. En Meta, URL del webhook: https://PANEL_DOMAIN/webhooks/whatsapp con WA_VERIFY_TOKEN.
-#   6. Copias de la base: el servicio backup deja cada día ./backups/recepvia-AAAA-MM-DD.dump (se guardan 14).
+#   6. Costos del mes por clínica (Claude + WhatsApp; precios en apps/api/prisma/rates.json):
+#      docker compose -f docker-compose.prod.yml exec api tsx prisma/costs.ts 2026-12
+#   7. Copias de la base: el servicio backup deja cada día ./backups/recepvia-AAAA-MM-DD.dump (se guardan 14).
 #      Ver que funcionan:  docker compose -f docker-compose.prod.yml logs backup   y   ls -lh backups/
 #      Copia a mano:       docker compose -f docker-compose.prod.yml exec backup sh -c 'pg_dump -Fc -f /backups/manual.dump'
 #      Restaurar una (borra lo que hay ahora en la base y deja lo de la copia):
